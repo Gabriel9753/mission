@@ -18,21 +18,51 @@ Beim ersten Start legt Mission das Admin-Konto an. Du kannst `MISSION_ADMIN_PASS
 
 ## Homeserver
 
+Auf diesem Homeserver läuft Mission als eigener Compose-Stack. Die Cloudflare-Tunnelroute verbindet `https://mission.orcaimation.com` direkt mit `http://mission:8080` im Netzwerk `textbrett_tunnel_network`. Die Homeserver-Ergänzung entfernt die Portfreigabe. PostgreSQL und Adminer bleiben im internen Mission-Netz. Die beiden Startskripte im Hauptverzeichnis starten Authentik mit dem Tunnel vor Mission. [Cloudflare-Tunnelroute](../../services_traefik/README.md)
+
+Im Mission-Verzeichnis startest oder aktualisierst du den Homeserver-Stack so:
+
+```sh
+docker compose -f compose.yaml -f compose.homeserver.yaml up -d --build --wait
+```
+
+Für die Ersteinrichtung erhält `.env` ein eigenes `POSTGRES_PASSWORD`, ein `MISSION_ADMIN_PASSWORD` und `MISSION_ORIGIN=https://mission.orcaimation.com`. Die lokale `.env` und `oidc.env` gehören mit Dateirechten `0600` auf den Server. Das Datenbankpasswort muss zu den vorhandenen PostgreSQL-Daten passen. Die Standardbefehle mit nur `compose.yaml` sind für eine eigenständige lokale Installation gedacht.
+
 | Einstellung | Wofür sie verwendet wird |
 | --- | --- |
 | `MISSION_ORIGIN` | Adresse, unter der du Mission im Browser öffnest. Sie bestimmt auch Einladungslinks und bei HTTPS das Secure-Flag für Sitzungscookies. |
-| `MISSION_BIND` | Hostadresse und Port für den App-Container. Standard ist `127.0.0.1:8080`. |
+| `MISSION_BIND` | Hostadresse und Port bei einer eigenständigen Installation. Standard ist `127.0.0.1:8080`. |
 | `POSTGRES_PASSWORD` | Passwort für die interne Datenbank. Die Datenbank veröffentlicht keinen Host-Port. |
 
 Für Zugriff im Heimnetz kannst du beispielsweise `MISSION_ORIGIN=http://mission-server:8080` und `MISSION_BIND=0.0.0.0:8080` setzen. Hinter einem Reverse Proxy auf demselben Host nutzt du deine externe HTTPS-Adresse als Origin und leitest an `127.0.0.1:8080` weiter. Die Origin besteht aus Schema, Host und bei Bedarf Port.
 
-Für ein Update aktualisiere den Projektordner und führe `docker compose up -d --build --wait` erneut aus. Mission führt ausstehende Datenbankmigrationen beim Start aus. PostgreSQL verwendet das benannte Volume `postgres`.
+Mission führt ausstehende Datenbankmigrationen beim Start aus. Auf dem Homeserver speichert PostgreSQL Konten, Arbeitsdaten und Anhänge im Verzeichnis `/data/misc/mission_data`. Bei einer eigenständigen Installation mit `compose.yaml` verwendet PostgreSQL das benannte Volume `postgres`. Verwende auf dem Homeserver auch für die folgenden Wartungs- und Sicherungsbefehle beide Compose-Dateien (`docker compose -f compose.yaml -f compose.homeserver.yaml`).
 
 ### Konten und Zugang
 
 Öffne **Konten verwalten** in der Seitenleiste oder mit `G U`. Admins können Konten direkt anlegen, Rollen und Sperrstatus ändern, Passwörter setzen und Browser- sowie Clipper-Sitzungen widerrufen. Die Tabelle zeigt die letzte erfolgreiche Anmeldung und die Anzahl noch gültiger Sitzungen. Bei der eigenen Sitzung bleibt das aktuelle Browserfenster angemeldet. Eine Sperre erhält die Arbeitsdaten des Kontos. Ein Einladungslink kann sieben Tage lang einmal eingelöst werden.
 
-Mission meldet Nutzer heute mit lokalen Zugangsdaten an. Für eine spätere OpenID-Connect-Anbindung speichert `account_identities` Anbieter und Nutzerkennung (`issuer` und `subject`) getrennt vom lokalen Konto. Die Zuordnung verweist auf die Konto-ID, damit Aufgaben und Ideen auch bei einer Änderung von Benutzername oder E-Mail beim gleichen Konto bleiben. Ein OIDC-Anbieter und der Anmeldeablauf werden bei der späteren Integration eingerichtet.
+### Anmeldung mit Authentik
+
+Der Blueprint **Mission OIDC** legt in Authentik die Anwendung **Mission**, ihren OIDC-Provider und die Gruppe `mission` an. Mission und der Authentik-Worker laden beide `oidc.env`. Kopiere bei einer Neuinstallation `oidc.env.example`, setze `MISSION_OIDC_CLIENT_SECRET` mit `openssl rand -hex 32` und starte den Authentik-Worker anschließend neu. Unter **Customization → Blueprints** kannst du prüfen, ob der Blueprint angewendet wurde.
+
+1. Weise dem gewünschten Authentik-Nutzer die Gruppe `mission` zu. Lege in Mission bei Bedarf unter **Konten verwalten** ein lokales Konto für ihn an.
+2. Lies die UUID dieses Authentik-Nutzers aus. Ersetze `AUTHENTIK_NAME` und führe den folgenden Befehl im Hauptverzeichnis aus.
+
+   ```sh
+   docker compose -f own_services/authentik/compose.yaml --env-file own_services/authentik/.env \
+     exec -T -e MISSION_AUTHENTIK_USERNAME=AUTHENTIK_NAME worker ak shell -c \
+     'import os; from authentik.core.models import User; print(User.objects.get(username=os.environ["MISSION_AUTHENTIK_USERNAME"]).uuid)'
+   ```
+
+3. Verknüpfe die UUID mit dem gewünschten Mission-Konto. Ersetze `MISSION_NAME` und `AUTHENTIK_UUID` und führe den Befehl im Mission-Verzeichnis aus.
+
+   ```sh
+   docker compose -f compose.yaml -f compose.homeserver.yaml \
+     exec app mission link-oidc MISSION_NAME AUTHENTIK_UUID
+   ```
+
+4. Öffne `https://mission.orcaimation.com` und klicke **Mit Authentik anmelden**. Mission erstellt eine Websitzung für das verknüpfte Konto mit dessen Aufgaben, Ideen und Rollen. Der lokale Login steht für den Browser und den Clipper zur Verfügung. Beim Abmelden in Mission endet die Mission-Sitzung, die Authentik-Sitzung bleibt separat bestehen. Bei einem sofortigen Zugriffsentzug sperrst du das Konto zusätzlich in Mission, um laufende Mission-Sitzungen zu widerrufen.
 
 #### Admin-Passwort zurücksetzen
 
@@ -53,7 +83,7 @@ docker compose exec -T db pg_dump -U mission -d mission -Fc -f /tmp/mission.dump
 docker compose cp db:/tmp/mission.dump ./mission.dump
 ```
 
-Stelle die Sicherung in einem frischen PostgreSQL-Volume wieder her, bevor du die App auf dieser Instanz startest.
+Stelle die Sicherung in einem frischen PostgreSQL-Datenverzeichnis wieder her, bevor du die App auf dieser Instanz startest.
 
 ```sh
 docker compose up -d --wait db

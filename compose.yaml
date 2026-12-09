@@ -24,6 +24,9 @@ services:
   app:
     build: .
     restart: unless-stopped
+    env_file:
+      - path: oidc.env
+        required: false
     environment:
       <<: *mission-postgres
       MISSION_ORIGIN: ${MISSION_ORIGIN:-http://localhost:8080}

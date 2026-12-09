@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../../shared/i18n/language'
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { api, setSession, type Account } from '../../app/session'
 import { afterLogin } from '../../app/navigation'
@@ -13,6 +13,14 @@ const username = ref('')
 const password = ref('')
 const busy = ref(false)
 const error = ref('')
+const oidcEnabled = ref(false)
+const oidcError = computed(() => route.query.oidc === 'unlinked'
+  ? 'Dieses Authentik-Konto ist keinem aktiven Mission-Konto zugeordnet.'
+  : route.query.oidc === 'failed' ? 'Die Anmeldung mit Authentik ist fehlgeschlagen.' : '')
+
+onMounted(async () => {
+  oidcEnabled.value = await api<{ enabled: boolean }>('/auth/oidc').then(result => result.enabled).catch(() => false)
+})
 
 watch(() => route.fullPath, () => {
   username.value = ''
@@ -55,6 +63,10 @@ async function submit() {
         {{ busy ? t('Bitte warten …') : invite ? t('Konto erstellen') : t('Anmelden') }}
       </button>
     </form>
+    <p v-if="!invite && oidcError" class="notice" role="alert">{{ t(oidcError) }}</p>
+    <div v-if="!invite && oidcEnabled" class="back-link">
+      <a class="button secondary" href="/auth/oidc/start">{{ t('Mit Authentik anmelden') }}</a>
+    </div>
     <RouterLink v-if="invite" class="back-link" :to="{ name: 'login' }">{{ t('Zur Anmeldung') }}</RouterLink>
     <RouterLink v-else class="back-link" :to="{ name: 'password-request' }">{{ t('Passwort vergessen?') }}</RouterLink>
   </section>

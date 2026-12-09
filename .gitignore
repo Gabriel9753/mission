@@ -1,4 +1,5 @@
 /.env
+/oidc.env
 /mission
 /mission.exe
 /web/node_modules/

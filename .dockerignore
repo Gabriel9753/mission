@@ -1,5 +1,6 @@
 .git
 .env
+oidc.env
 web/node_modules
 web/dist
 mission

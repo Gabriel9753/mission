@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/term"
 
@@ -36,7 +37,7 @@ func run(args []string) error {
 	if len(args) == 0 {
 		args = []string{"serve"}
 	}
-	usage := "mission serve | mission create-admin <benutzername> | mission reset-password <benutzername> | mission reset-admin-password"
+	usage := "mission serve | mission create-admin <benutzername> | mission reset-password <benutzername> | mission reset-admin-password | mission link-oidc <benutzername> <authentik-uuid>"
 	switch args[0] {
 	case "-h", "--help", "help":
 		fmt.Println(usage)
@@ -47,6 +48,10 @@ func run(args []string) error {
 		}
 	case "create-admin", "reset-password":
 		if len(args) != 2 {
+			return errors.New(usage)
+		}
+	case "link-oidc":
+		if len(args) != 3 {
 			return errors.New(usage)
 		}
 	default:
@@ -81,6 +86,9 @@ func run(args []string) error {
 	username, err := auth.Username(args[1])
 	if err != nil {
 		return err
+	}
+	if args[0] == "link-oidc" {
+		return linkOIDC(ctx, accounts, username, args[2])
 	}
 	password, err := readPassword()
 	if err != nil {
@@ -170,6 +178,10 @@ func serve(ctx context.Context, accounts store.Accounts) error {
 	if err != nil {
 		return err
 	}
+	login, err := configuredOIDC(parsed)
+	if err != nil {
+		return err
+	}
 	assets := web.Assets()
 	if _, err := fs.Stat(assets, "index.html"); err != nil {
 		return errors.New("frontend missing: run npm ci and npm run build in web before building Mission")
@@ -200,7 +212,7 @@ func serve(ctx context.Context, accounts store.Accounts) error {
 	}
 	knowledge.Run(ctx)
 	server := &http.Server{
-		Addr: address, Handler: httpapp.New(accounts, parsed, assets, mail, databaseUI, knowledge),
+		Addr: address, Handler: httpapp.New(accounts, parsed, assets, mail, databaseUI, knowledge, login),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 15 * time.Second, IdleTimeout: time.Minute,
 	}
@@ -217,6 +229,36 @@ func serve(ctx context.Context, accounts store.Accounts) error {
 		defer cancel()
 		return server.Shutdown(shutdown)
 	}
+}
+
+func configuredOIDC(origin *url.URL) (*httpapp.OIDC, error) {
+	return httpapp.NewOIDC(origin, os.Getenv("MISSION_OIDC_ISSUER"), os.Getenv("MISSION_OIDC_CLIENT_ID"),
+		os.Getenv("MISSION_OIDC_CLIENT_SECRET"), os.Getenv("MISSION_OIDC_REDIRECT_URL"))
+}
+
+func linkOIDC(ctx context.Context, accounts store.Accounts, username, subject string) error {
+	origin, err := httpapp.ParseOrigin(os.Getenv("MISSION_ORIGIN"))
+	if err != nil {
+		return err
+	}
+	login, err := configuredOIDC(origin)
+	if err != nil {
+		return err
+	}
+	if login == nil {
+		return errors.New("OIDC ist für Mission noch nicht konfiguriert")
+	}
+	var uuid pgtype.UUID
+	if err := uuid.Scan(subject); err != nil || !uuid.Valid {
+		return errors.New("Gib die UUID des Authentik-Kontos an")
+	}
+	command, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := accounts.LinkOIDC(command, username, login.Issuer(), uuid.String()); err != nil {
+		return err
+	}
+	fmt.Printf("Authentik-Konto mit %q verknüpft.\n", username)
+	return nil
 }
 
 func readPassword() ([]byte, error) {

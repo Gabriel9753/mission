@@ -1,0 +1,18 @@
+services:
+  db:
+    volumes:
+      - ../../misc/mission_data:/var/lib/postgresql/data
+  app:
+    environment:
+      MISSION_ORIGIN: ${MISSION_ORIGIN:-https://mission.orcaimation.com}
+    ports: !reset []
+    networks: !override
+      database: {}
+      cloudflare-tunnel:
+        aliases:
+          - mission
+
+networks:
+  cloudflare-tunnel:
+    name: textbrett_tunnel_network
+    external: true

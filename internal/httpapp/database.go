@@ -21,7 +21,7 @@ func (a *App) databaseTools(target *url.URL, publicHost string) http.Handler {
 			}
 			req.Out.Header.Del("Cookie")
 			for _, cookie := range req.In.Cookies() {
-				if cookie.Name != sessionCookie {
+				if cookie.Name != sessionCookie && cookie.Name != oidcCookie {
 					req.Out.AddCookie(cookie)
 				}
 			}

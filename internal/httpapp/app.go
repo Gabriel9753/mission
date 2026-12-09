@@ -35,7 +35,7 @@ type App struct {
 	library   *library.Service
 }
 
-func New(accounts store.Accounts, origin *url.URL, assets fs.FS, mail *Mailer, databaseUI *url.URL, knowledge *library.Service) http.Handler {
+func New(accounts store.Accounts, origin *url.URL, assets fs.FS, mail *Mailer, databaseUI *url.URL, knowledge *library.Service, login *OIDC) http.Handler {
 	app := &App{
 		accounts: accounts, origin: origin.String(), secure: origin.Scheme == "https",
 		authLimit: rate.NewLimiter(1, 12), authSlots: make(chan struct{}, 2), mail: mail, library: knowledge,
@@ -43,6 +43,9 @@ func New(accounts store.Accounts, origin *url.URL, assets fs.FS, mail *Mailer, d
 	api := http.NewServeMux()
 	api.HandleFunc("GET /api/v1/session", app.session)
 	api.HandleFunc("POST /api/v1/session", app.limitAuth(app.login))
+	api.HandleFunc("GET /api/v1/auth/oidc", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]bool{"enabled": login != nil})
+	})
 	api.HandleFunc("POST /api/v1/logout", app.logout)
 	api.HandleFunc("POST /api/v1/preferences", app.preferences)
 	api.HandleFunc("POST /api/v1/invitations", app.invite)
@@ -56,6 +59,10 @@ func New(accounts store.Accounts, origin *url.URL, assets fs.FS, mail *Mailer, d
 	mux := http.NewServeMux()
 	mux.Handle("/api/", app.protect(api))
 	app.registerClipper(mux)
+	if login != nil {
+		mux.HandleFunc("GET /auth/oidc/start", login.start)
+		mux.HandleFunc("GET "+oidcCallbackPath, app.oidcCallback(login))
+	}
 	if databaseUI != nil {
 		mux.Handle(databasePath, app.databaseTools(databaseUI, origin.Host))
 	}
