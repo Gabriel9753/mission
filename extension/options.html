@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Mission Clipper</title>
+  <link rel="icon" href="icons/mission.png">
+  <link rel="stylesheet" href="options.css">
+  <script type="module" src="options.js"></script>
+</head>
+<body>
+  <main>
+    <header class="brand">
+      <img src="icons/mission.png" width="46" height="46" alt="">
+      <div>
+        <h1>Mission Clipper</h1>
+        <p data-message="optionsIntro"></p>
+      </div>
+    </header>
+
+    <section class="panel" aria-labelledby="connection-heading">
+      <h2 id="connection-heading" data-message="connectionHeading"></h2>
+      <form id="login-form" method="post">
+        <label for="server" data-message="server"></label>
+        <input id="server" name="server" type="url" required spellcheck="false" autocomplete="url" placeholder="http://localhost:8080" aria-describedby="server-help">
+        <p id="server-help" class="hint" data-message="serverHelp"></p>
+        <label for="username" data-message="username"></label>
+        <input id="username" name="username" required maxlength="120" spellcheck="false" autocomplete="username">
+        <label for="password" data-message="password"></label>
+        <input id="password" name="password" type="password" required maxlength="1024" autocomplete="current-password">
+        <button id="login" type="submit" data-message="login"></button>
+      </form>
+
+      <div id="connected" class="connected" hidden>
+        <div>
+          <strong id="account"></strong>
+          <p id="origin"></p>
+        </div>
+        <button id="reconnect" type="button" class="secondary" data-message="allowOrigin" hidden></button>
+        <button id="logout" type="button" class="secondary" data-message="logout"></button>
+      </div>
+      <p id="feedback" role="status" aria-live="polite"></p>
+    </section>
+
+    <section id="last-clip" class="panel last-clip" aria-labelledby="last-clip-heading" hidden>
+      <h2 id="last-clip-heading" data-message="lastClip"></h2>
+      <p id="clip-result" role="status"></p>
+      <a id="open-idea" data-message="openIdea" target="_blank" rel="noopener noreferrer" hidden></a>
+    </section>
+    <p class="hint" data-message="clipHelp"></p>
+  </main>
+</body>
+</html>

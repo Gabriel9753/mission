@@ -1,0 +1,86 @@
+x-mission-postgres: &mission-postgres
+  PGHOST: db
+  PGDATABASE: mission
+  PGUSER: mission
+  PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+  PGSSLMODE: disable
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: mission
+      POSTGRES_USER: mission
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    networks: [database]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "mission", "-d", "mission"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      <<: *mission-postgres
+      MISSION_ORIGIN: ${MISSION_ORIGIN:-http://localhost:8080}
+      MISSION_ADMIN_USERNAME: ${MISSION_ADMIN_USERNAME:-admin}
+      MISSION_ADMIN_PASSWORD: ${MISSION_ADMIN_PASSWORD:-}
+      MISSION_DATABASE_UI: http://adminer:8080
+      MISSION_OLLAMA_URL: ${MISSION_OLLAMA_URL:-}
+      MISSION_SMTP_ADDR: ${MISSION_SMTP_ADDR:-}
+      MISSION_SMTP_FROM: ${MISSION_SMTP_FROM:-}
+      MISSION_SMTP_MODE: ${MISSION_SMTP_MODE:-starttls}
+      MISSION_SMTP_USER: ${MISSION_SMTP_USER:-}
+      MISSION_SMTP_PASSWORD: ${MISSION_SMTP_PASSWORD:-}
+    ports:
+      - "${MISSION_BIND:-127.0.0.1:8080}:8080"
+    networks: [default, database]
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+  adminer:
+    image: adminer:6.3.0-standalone
+    restart: unless-stopped
+    environment:
+      ADMINER_DEFAULT_SERVER: db
+    networks: [database]
+    command:
+      - sh
+      - -ec
+      - |
+        mkdir -p datenbank
+        cat > datenbank/index.php <<'PHP'
+        <?php
+        if (($$_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https') {
+            $$_SERVER['HTTPS'] = 'on';
+        }
+        chdir(dirname(__DIR__));
+        require 'index.php';
+        PHP
+        exec php -S '[::]:8080' -t /var/www/html
+  admin-password:
+    build: .
+    profiles: [maintenance]
+    command: [reset-admin-password]
+    environment:
+      <<: *mission-postgres
+      MISSION_ADMIN_USERNAME: ${MISSION_ADMIN_USERNAME:-admin}
+      MISSION_ADMIN_PASSWORD: ${MISSION_ADMIN_PASSWORD:-}
+    networks: [database]
+    depends_on:
+      db:
+        condition: service_healthy
+networks:
+  database:
+    internal: true
+volumes:
+  postgres:

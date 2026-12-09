@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Mission Clipper",
+  "description": "__MSG_extensionDescription__",
+  "version": "0.1.1",
+  "minimum_chrome_version": "102",
+  "default_locale": "de",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "background": { "service_worker": "worker.js", "type": "module" },
+  "action": {
+    "default_title": "__MSG_clipAction__",
+    "default_icon": "icons/mission.png"
+  },
+  "icons": { "192": "icons/mission.png" },
+  "options_ui": { "page": "options.html", "open_in_tab": true }
+}

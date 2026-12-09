@@ -1,0 +1,24 @@
+{
+  "id": "/",
+  "name": "Mission",
+  "short_name": "Mission",
+  "lang": "de",
+  "display": "standalone",
+  "start_url": "/erfassen",
+  "scope": "/",
+  "background_color": "#101214",
+  "theme_color": "#101214",
+  "icons": [
+    { "src": "/assets/mission-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/assets/mission-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Heute öffnen", "url": "/", "icons": [{ "src": "/assets/mission-192.png", "sizes": "192x192" }] }
+  ],
+  "share_target": {
+    "action": "/teilen",
+    "method": "POST",
+    "enctype": "application/x-www-form-urlencoded",
+    "params": { "title": "title", "text": "text", "url": "url" }
+  }
+}

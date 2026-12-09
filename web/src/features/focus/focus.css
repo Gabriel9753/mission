@@ -1,0 +1,237 @@
+.focus-frame { min-height: 100dvh; background: var(--background); }
+.focus-content { width: 100%; max-width: none; margin: 0; }
+.focus-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  padding: clamp(.85rem, 3vw, 2rem) clamp(.85rem, 3vw, 2rem) 0;
+}
+.focus-topbar { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.focus-back { border-color: transparent; color: var(--muted); font-weight: 550; }
+.focus-back:hover { background: var(--surface); color: var(--ink); }
+.focus-back kbd { color: var(--muted); border: 1px solid var(--line); border-radius: .25rem; padding: .05rem .3rem; font-size: .65rem; }
+
+.focus-tools {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: .15rem;
+  padding: .18rem;
+  border: 1px solid var(--line);
+  border-radius: .72rem;
+  background: var(--surface);
+}
+.focus-dock-trigger {
+  display: flex;
+  align-items: center;
+  gap: .42rem;
+  min-height: 2.25rem;
+  padding: .36rem .53rem;
+  border: 1px solid transparent;
+  border-radius: .5rem;
+  color: var(--muted);
+  font-size: .76rem;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  list-style: none;
+}
+.focus-dock-trigger::-webkit-details-marker { display: none; }
+.focus-dock[open] .focus-dock-trigger, .focus-dock-trigger:hover { color: var(--ink); background: var(--surface-hover); }
+.focus-dock .focus-dock-active { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.focus-pomodoro-dock .focus-dock-trigger:not(.focus-dock-active) { color: var(--ink); }
+.focus-dock-panel {
+  position: absolute;
+  z-index: 5;
+  inset-inline-end: 0;
+  inset-block-start: calc(100% + .55rem);
+  width: min(21rem, calc(100vw - 1.7rem));
+  max-height: min(65dvh, 30rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: .85rem;
+  box-shadow: 0 1rem 2.5rem #0003;
+}
+.focus-dock:not([open]) .focus-dock-panel { display: none; }
+.focus-dock-heading, .focus-dock-heading-actions { display: flex; align-items: center; gap: .45rem; }
+.focus-dock-heading { justify-content: space-between; padding: .55rem .65rem .55rem .88rem; border-bottom: 1px solid var(--line); }
+.focus-dock-heading h2 { margin: 0; font-size: .9rem; font-weight: 620; }
+.focus-tool-close { width: 2rem; min-width: 2rem; min-height: 2rem; }
+.focus-dock-body { display: grid; gap: .65rem; padding: .82rem; }
+.focus-note-field { width: 100%; min-height: 7rem; resize: vertical; font-size: .86rem; line-height: 1.52; }
+.focus-note-status:empty { display: none; }
+.focus-note-status { color: var(--muted); font-size: .75rem; }
+.focus-note-error { color: var(--danger-ink); }
+
+.radio-station, .radio-volume { display: flex; align-items: center; gap: .55rem; }
+.radio-station .option-menu { flex: 1; min-width: 0; }
+.radio-station .option-trigger, .radio-station .icon-button { min-height: 2.55rem; }
+.radio-station .option-trigger { width: 100%; }
+.radio-station .primary.icon-button { color: var(--accent-ink); background: var(--accent); }
+.radio-volume { color: var(--muted); font-size: .75rem; }
+.radio-volume input { flex: 1; min-width: 1.5rem; min-height: 2rem; padding: 0; accent-color: var(--accent); }
+.radio-volume small { min-width: 3.1ch; text-align: end; font: inherit; white-space: nowrap; }
+
+.pomodoro-empty, .focus-tool-empty { margin: 0; color: var(--muted); font-size: .84rem; line-height: 1.5; }
+.pomodoro-switch { display: grid; place-items: center; min-width: 2.65rem; min-height: 2rem; padding: .2rem; border: 0; background: transparent; }
+.pomodoro-switch-track { display: flex; align-items: center; width: 2.18rem; height: 1.26rem; padding: .13rem; border: 1px solid var(--line); border-radius: 2rem; background: var(--background); }
+.pomodoro-switch-track::before { content: ''; width: .84rem; height: .84rem; border-radius: 50%; background: var(--muted); transition: transform 160ms ease; }
+.pomodoro-switch[aria-checked=true] .pomodoro-switch-track { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 17%, var(--surface)); }
+.pomodoro-switch[aria-checked=true] .pomodoro-switch-track::before { transform: translateX(.91rem); background: var(--accent); }
+.pomodoro-settings { display: grid; gap: .8rem; }
+.pomodoro-settings-time { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
+.pomodoro-duration { display: grid; gap: .3rem; padding: .45rem .26rem .3rem; border: 1px solid var(--line); border-radius: .61rem; background: var(--background); }
+.pomodoro-duration-label { display: flex; align-items: center; justify-content: center; gap: .34rem; color: var(--muted); font-size: .75rem; }
+.pomodoro-duration-label svg { color: var(--accent); }
+.pomodoro-minutes { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+.pomodoro-minutes .icon-button { min-width: 1.85rem; min-height: 2.25rem; padding: .2rem; }
+.pomodoro-duration-value { display: grid; justify-items: center; min-width: 0; }
+.pomodoro-duration-value input {
+  width: min(100%, 3.2rem);
+  min-height: 1.8rem;
+  padding: .05rem;
+  border: 1px solid transparent;
+  background: transparent;
+  appearance: textfield;
+  text-align: center;
+  font-size: 1.12rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  line-height: 1.1;
+}
+.pomodoro-duration-value input::-webkit-inner-spin-button, .pomodoro-duration-value input::-webkit-outer-spin-button { appearance: none; }
+.pomodoro-duration-value small { color: var(--muted); font-size: .66rem; }
+.pomodoro-settings .field { font-size: .78rem; color: var(--muted); }
+.pomodoro-sound, .pomodoro-settings-footer { display: flex; align-items: center; gap: .45rem; }
+.pomodoro-sound > .option-menu { flex: 1; min-width: 0; }
+.pomodoro-sound .option-trigger { width: 100%; min-height: 2.5rem; }
+.pomodoro-sound .icon-button { min-height: 2.5rem; min-width: 2.5rem; }
+.pomodoro-settings-footer { justify-content: flex-end; }
+.pomodoro-settings-footer small { margin-inline-end: auto; color: var(--muted); font-size: .72rem; text-wrap: pretty; }
+.pomodoro-settings-footer button { flex: none; min-height: 2.4rem; padding-inline: .62rem; }
+
+.focus-capture-dock .capture-form textarea { min-height: 5.2rem; padding: .67rem; font-size: .87rem; }
+.focus-capture-dock .capture-form-footer { gap: .37rem; padding: .5rem; }
+.focus-capture-dock .capture-form-footer button { flex: 1 1 auto; min-height: 2.45rem; padding-inline: .48rem; font-size: .77rem; }
+.focus-capture-dock :is(.capture-sync, .capture-delivered, .capture-offline) { margin-top: 0; }
+.focus-checklist-progress { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .65rem; color: var(--muted); font-size: .74rem; }
+.focus-checklist-progress progress { display: block; width: 100%; height: .23rem; accent-color: var(--accent); }
+.focus-checklist { display: grid; gap: .22rem; margin: 0; padding: 0; list-style: none; }
+.focus-checklist li { display: flex; align-items: center; min-width: 0; border-radius: .47rem; }
+.focus-checklist li:is(:hover, :focus-within) { background: var(--surface-hover); }
+.focus-checklist-step { display: flex; flex: 1; align-items: center; gap: .5rem; min-width: 0; min-height: 2.25rem; padding: .35rem; border: 0; background: transparent; text-align: start; font-size: .82rem; overflow-wrap: anywhere; }
+.focus-checklist-box { display: grid; flex: none; place-items: center; width: 1.03rem; height: 1.03rem; border: 1px solid var(--muted); border-radius: .28rem; }
+.checklist-done .focus-checklist-box { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--accent); }
+.checklist-done .focus-checklist-step > span:last-child { color: var(--muted); text-decoration: line-through; }
+.focus-checklist-delete { min-width: 2rem; margin-inline-end: .12rem; }
+.focus-checklist-add { display: flex; gap: .38rem; }
+.focus-checklist-add input { flex: 1; min-width: 0; }
+.focus-checklist-add button { min-width: 2.45rem; }
+.focus-checklist-error { margin: 0; color: var(--danger-ink); font-size: .78rem; }
+
+.focus-stage { --tree-height: clamp(5.5rem, 25dvh, 15.5rem); flex: 1; display: grid; grid-template: minmax(min-content, 1fr) / minmax(0, 1fr); }
+.focus-stage.with-tree { grid-template-rows: minmax(min-content, 1fr) var(--tree-height); }
+.focus-panel {
+  grid-area: 1 / 1;
+  align-self: center;
+  display: grid;
+  justify-items: center;
+  gap: clamp(.8rem, 2.25dvh, 1.35rem);
+  width: min(100%, 43rem);
+  margin: 1.75rem auto .65rem;
+  text-align: center;
+}
+.focus-stage:not(.with-tree) .focus-panel { margin-block: 1.25rem clamp(2.5rem, 8dvh, 5rem); }
+.focus-task { max-width: min(40ch, 100%); }
+.focus-task h1 { margin: 0; font-size: clamp(1.23rem, 3.7vw, 1.85rem); font-weight: 570; line-height: 1.25; text-wrap: balance; overflow-wrap: anywhere; }
+.focus-task .goal-label { margin-bottom: .52rem; color: var(--muted); font-size: .77rem; }
+.focus-instrument { display: grid; justify-items: center; gap: .5rem; width: 100%; }
+.focus-instrument .timer { font-size: clamp(3rem, 12vw, 7.5rem); line-height: .96; letter-spacing: -.055em; font-weight: 480; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.focus-status { display: inline-flex; align-items: center; gap: .36rem; padding: .16rem .45rem; border-radius: 1rem; color: var(--muted); font-size: .76rem; }
+.focus-status > span { width: .36rem; height: .36rem; border-radius: 50%; background: currentColor; }
+.is-running .focus-status > span { color: var(--accent); }
+.is-on-break .focus-status > span { color: var(--goal-color); }
+.focus-panel .actions { justify-content: center; }
+.focus-controls { gap: .42rem; }
+.focus-controls > button { min-height: 2.68rem; padding-inline: .75rem; }
+.focus-controls .focus-finish-action:not(:hover) { background: transparent; }
+.focus-empty > svg { color: var(--accent); }
+
+.pomodoro-phase {
+  --phase-accent: var(--accent);
+  display: grid;
+  gap: .7rem;
+  width: min(100%, 23rem);
+  padding: .66rem .8rem .7rem;
+  border: 1px solid var(--line);
+  border-radius: .74rem;
+  background: color-mix(in srgb, var(--surface) 96%, var(--phase-accent));
+  text-align: start;
+}
+.pomodoro-break { --phase-accent: var(--goal-color); }
+.pomodoro-overtime { border-color: color-mix(in srgb, var(--phase-accent) 46%, var(--line)); }
+.pomodoro-phase-line, .pomodoro-phase-identity, .pomodoro-phase-end { display: flex; align-items: center; gap: .57rem; }
+.pomodoro-phase-line { justify-content: space-between; }
+.pomodoro-phase-end { flex: none; gap: .25rem; }
+.pomodoro-reset { min-width: 2rem; min-height: 2rem; }
+.pomodoro-reset[aria-disabled=true] { opacity: .56; cursor: default; }
+.pomodoro-phase-icon { display: grid; place-items: center; flex: none; width: 2.1rem; height: 2.1rem; border-radius: .46rem; background: color-mix(in srgb, var(--phase-accent) 12%, var(--surface)); color: var(--phase-accent); }
+.pomodoro-phase-copy { display: grid; gap: .13rem; }
+.pomodoro-phase-copy strong { font-size: .8rem; font-weight: 610; }
+.pomodoro-phase-hint { color: var(--muted); font-size: .72rem; }
+.pomodoro-countdown { color: var(--ink); font-size: 1.2rem; line-height: 1; font-weight: 630; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pomodoro-overtime :is(.pomodoro-countdown, .pomodoro-phase-hint) { color: var(--phase-accent); }
+.pomodoro-phase progress { display: block; width: 100%; height: .24rem; border: none; border-radius: .5rem; appearance: none; background: var(--line); accent-color: var(--phase-accent); }
+.pomodoro-phase progress::-webkit-progress-bar { border-radius: .5rem; background: var(--line); }
+.pomodoro-phase progress::-webkit-progress-value { border-radius: .5rem; background: var(--phase-accent); }
+.pomodoro-phase progress::-moz-progress-bar { border-radius: .5rem; background: var(--phase-accent); }
+
+.focus-tree { grid-area: 2 / 1; position: relative; justify-self: center; align-self: end; width: min(100%, calc(var(--tree-height) * 1.25)); margin: 0; cursor: help; }
+.focus-tree:focus-visible { border-radius: .65rem .65rem 0 0; outline-offset: -.18rem; }
+.focus-tree canvas { display: block; width: 100%; aspect-ratio: 5 / 4; }
+.focus-tree figcaption {
+  position: absolute;
+  inset: auto auto calc(100% + .45rem) 50%;
+  transform: translateX(-50%);
+  display: grid;
+  gap: .2rem;
+  width: max-content;
+  max-width: min(18rem, calc(100vw - 1.7rem));
+  padding: .55rem .78rem;
+  border: 1px solid var(--line);
+  border-radius: .55rem;
+  background: var(--surface-raised);
+  box-shadow: 0 .55rem 1.5rem #0003;
+  text-align: center;
+  color: var(--muted);
+  font-size: .74rem;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  visibility: hidden;
+}
+.focus-tree figcaption strong { color: var(--ink); font-weight: 610; }
+.focus-tree:is(:hover, :focus) figcaption { visibility: visible; }
+
+@media (max-width: 45rem) {
+  .focus-back { padding-inline: .35rem; }
+  .focus-back kbd { display: none; }
+  .focus-dock:not(.focus-pomodoro-dock) .focus-dock-trigger span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .focus-dock-trigger { justify-content: center; min-width: 2.4rem; min-height: 2.55rem; padding-inline: .43rem; }
+  .focus-tool-close, .pomodoro-switch { min-height: 2.45rem; }
+  .pomodoro-reset { min-width: 2.45rem; min-height: 2.45rem; }
+  .focus-note-field, .focus-capture-dock .capture-form textarea, .focus-checklist-add input { font-size: 1rem; }
+  .pomodoro-minutes .icon-button { min-height: 2.65rem; }
+  .focus-checklist-step, .focus-checklist-delete { min-height: 2.55rem; }
+  .focus-controls { max-width: 23rem; }
+  .focus-controls > button { min-height: 2.72rem; padding-inline: .62rem; }
+}
+@media (max-width: 23rem) {
+  .focus-topbar:has(.focus-tools[data-many-tools]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: .28rem; }
+  .focus-topbar:has(.focus-tools[data-many-tools]) .focus-back { justify-self: start; }
+  .focus-tools[data-many-tools] { justify-content: space-between; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pomodoro-switch-track::before { transition: none; }
+}

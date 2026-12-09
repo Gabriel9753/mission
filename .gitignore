@@ -1,0 +1,6 @@
+/.env
+/mission
+/mission.exe
+/web/node_modules/
+/web/dist/*
+!/web/dist/.gitkeep

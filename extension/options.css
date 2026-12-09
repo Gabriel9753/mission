@@ -1,0 +1,62 @@
+:root {
+  font: 15px/1.5 system-ui, sans-serif;
+  color-scheme: dark;
+  --background: #111415;
+  --surface: #181d1e;
+  --field: #121719;
+  --ink: #e7efed;
+  --muted: #9eafae;
+  --line: #334044;
+  --accent: #b7ddd0;
+  --accent-ink: #132822;
+  --danger: #ffafb5;
+  background: var(--background);
+  color: var(--ink);
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --background: #f1f5f4;
+    --surface: #fff;
+    --field: #f7f9f8;
+    --ink: #1c2927;
+    --muted: #52635f;
+    --line: #cedbd7;
+    --accent: #1a5949;
+    --accent-ink: #fff;
+    --danger: #972e40;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+main { width: min(100% - 2rem, 34rem); margin: clamp(2rem, 10vh, 6rem) auto 2rem; }
+.brand { display: flex; align-items: center; gap: .85rem; margin-block-end: 1.35rem; }
+.brand img { flex: none; }
+h1 { margin: 0; font-size: clamp(1.45rem, 5vw, 2rem); line-height: 1.12; letter-spacing: -.025em; }
+h2 { margin: 0 0 .85rem; font-size: 1rem; }
+p { margin: .25rem 0 0; color: var(--muted); }
+.panel { margin-block-end: .75rem; padding: 1.1rem; border: 1px solid var(--line); border-radius: .85rem; background: var(--surface); }
+form { display: grid; gap: .34rem; }
+label { font-size: .83rem; font-weight: 600; }
+input {
+  width: 100%; min-height: 2.6rem; padding: .5rem .65rem; margin-block-end: .5rem;
+  border: 1px solid var(--line); border-radius: .5rem; background: var(--field); color: var(--ink); font: inherit;
+}
+:is(button, input, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+button {
+  justify-self: start; min-height: 2.6rem; border: 1px solid transparent; border-radius: .5rem; padding: .42rem .82rem;
+  background: var(--accent); color: var(--accent-ink); cursor: pointer; font: inherit; font-weight: 640;
+}
+button.secondary { color: var(--ink); border-color: var(--line); background: var(--field); }
+button:disabled { opacity: .6; cursor: default; }
+.connected { display: flex; align-items: center; justify-content: space-between; gap: .5rem 1rem; flex-wrap: wrap; }
+.connected div { min-width: 0; flex: 1 1 13rem; }
+.connected p { margin: 0; font-size: .83rem; overflow-wrap: anywhere; }
+#feedback:empty { display: none; }
+#feedback { margin-block-start: .72rem; }
+#feedback.is-error, #clip-result.is-error { color: var(--danger); }
+.last-clip p { margin: 0; }
+a { display: inline-block; margin-block-start: .35rem; color: var(--accent); text-underline-offset: .15em; }
+.hint { font-size: .83rem; }
+#server-help { margin: -.38rem 0 .45rem; }
