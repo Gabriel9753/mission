@@ -54,7 +54,7 @@ func (s Planner) Team(ctx context.Context, account, goal int64, start, end time.
 		}
 		team.Tasks, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (TeamTask, error) {
 			var t TeamTask
-			err := row.Scan(&t.ID, &t.Title, &t.Notes, &t.GoalID, &t.Day, &t.CompletedAt, &t.SeriesID, &t.SeriesDay, &t.Color, &t.ArchivedAt, &t.CreatedAt, &t.AssigneeID, &t.CanDelete)
+			err := row.Scan(&t.Activity, &t.ID, &t.Title, &t.Notes, &t.GoalID, &t.Day, &t.CompletedAt, &t.SeriesID, &t.SeriesDay, &t.Color, &t.ArchivedAt, &t.CreatedAt, &t.AssigneeID, &t.CanDelete)
 			return t, err
 		})
 		if err != nil {

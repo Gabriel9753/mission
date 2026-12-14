@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import { editingSession } from '../../../app/editingSession'
 import { Plus } from '@lucide/vue'
 import IdeaEditor from './IdeaEditor.vue'
 import { captureOnline, captureOwner, newCapture, requestKey, saveCapture } from '../../capture/captureQueue'
@@ -9,6 +10,7 @@ import { t } from '../../../shared/i18n/language'
 
 const emit = defineEmits<{ saved: [direct: boolean]; edit: [] }>()
 const props = defineProps<{ collectionId?: number }>()
+const title = editingSession().ideaTitle
 const body = defineModel<string>({ required: true })
 const files = defineModel<File[]>('files', { required: true })
 const form = ref<HTMLFormElement>()
@@ -19,13 +21,13 @@ const preview = ref(false)
 const saving = ref(false)
 const error = ref('')
 const text = computed(() => body.value.trim())
-const bytes = computed(() => new TextEncoder().encode(text.value).length)
+const bytes = computed(() => new TextEncoder().encode(body.value).length)
 const queueLimit = 4000
-const canSave = computed(() => !saving.value && !!captureOwner.value && bytes.value <= ideaBodyLimit && !!(text.value || files.value.length))
+const canSave = computed(() => !saving.value && !!captureOwner.value && bytes.value <= ideaBodyLimit && !!(title.value.trim() || text.value || files.value.length))
 let capture: PendingCapture | undefined
 let uploadKey = ''
 
-watch([body, files, () => props.collectionId], () => {
+watch([title, body, files, () => props.collectionId], () => {
   capture = undefined
   uploadKey = ''
   error.value = ''
@@ -60,12 +62,13 @@ async function save() {
   try {
     if (direct) {
       if (!captureOnline.value) throw new Error('Anhänge und längere Ideen brauchen eine Verbindung. Dein Entwurf bleibt erhalten.')
-      await saveIdea(0, text.value, files.value, [], uploadKey ||= requestKey(), keys, props.collectionId)
+      await saveIdea(0, body.value, files.value, [], uploadKey ||= requestKey(), keys, props.collectionId, title.value)
     } else {
-      if (!capture || capture.owner !== owner) capture = newCapture(owner, 'idea', text.value, '', props.collectionId)
+      if (!capture || capture.owner !== owner) capture = { ...newCapture(owner, 'idea', body.value, '', props.collectionId), title: title.value.trim() }
       await saveCapture(capture)
     }
     if (owner === captureOwner.value) {
+      title.value = ''
       body.value = ''
       files.value = []
       emit('saved', direct)
@@ -81,25 +84,26 @@ async function save() {
 }
 
 function shortcut(event: KeyboardEvent) {
-  if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey || event.repeat || !(event.ctrlKey || event.metaKey)) return
-  if (event.key === 'Enter') {
+  if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey)) return
+  if (event.key === 'Enter' || event.key.toLowerCase() === 's') {
     event.preventDefault()
-    void save()
+    if (!event.repeat) void save()
   } else if (event.key.toLowerCase() === 'e') {
     event.preventDefault()
-    void toggle()
+    if (!event.repeat) void toggle()
   }
 }
 </script>
 
 <template>
   <form ref="form" class="panel idea-new-form" @submit.prevent="save" @keydown="shortcut">
+    <input v-model="title" class="idea-title-input" maxlength="240" :disabled="saving" :aria-label="t('Titel')" :placeholder="t('Titel (optional)')">
     <IdeaEditor ref="editor" v-model="body" v-model:preview="preview" v-model:files="files" v-model:removed="removed"
                 :keys="keys" :disabled="saving" compact text-id="idea-body" @toggle="toggle" />
     <p v-if="bytes > ideaBodyLimit" class="capture-input-error" role="status">{{ t(ideaBodyLimitMessage) }}</p>
     <p v-if="error" class="capture-input-error" role="alert">{{ t(error) }}</p>
     <div class="capture-form-footer">
-      <button class="primary action-button" :disabled="!canSave" aria-keyshortcuts="Control+Enter Meta+Enter" :title="t('Strg / ⌘') + ' + Enter'">
+      <button class="primary action-button" :disabled="!canSave" aria-keyshortcuts="Control+Enter Meta+Enter Control+S Meta+S" :title="t('Strg / ⌘') + ' + Enter'">
         <Plus :size="17" aria-hidden="true" />{{ t('Idee speichern') }}
       </button>
     </div>

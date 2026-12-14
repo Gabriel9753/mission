@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ModuleHeading from '../../shared/ui/ModuleHeading.vue'
 import { computed, ref, watch } from 'vue'
 import { CalendarClock, CalendarDays, Feather, Flag } from '@lucide/vue'
 import { t } from '../../shared/i18n/language'
@@ -12,7 +13,7 @@ import { usePeriodData, usePeriodRoute } from './periodView'
 
 type GoalHours = { id: number; title: string; color: string; seconds: number; targetMinutes: number }
 type Trend = { week: string; seconds: number; averageSeconds: number }
-type Review = { week: string; today: string; days: CalendarDay[]; goals: GoalHours[]; goalSeconds: number; otherSeconds: number; reflection: Reflection; trend: Trend[] }
+type Review = { activities: { id: number; title: string; seconds: number }[]; week: string; today: string; days: CalendarDay[]; goals: GoalHours[]; goalSeconds: number; otherSeconds: number; reflection: Reflection; trend: Trend[] }
 
 const result = ref<Review>()
 const journal = ref<InstanceType<typeof WeeklyReflection>>()
@@ -25,6 +26,7 @@ const { load, readError, switching } = usePeriodData<Review>(
 watch(() => result.value?.week, () => { showAllGoals.value = false })
 
 const total = computed(() => (result.value?.goalSeconds ?? 0) + (result.value?.otherSeconds ?? 0))
+const activities = computed(() => [...(result.value?.activities ?? [])].sort((a, b) => b.seconds - a.seconds))
 const target = computed(() => result.value?.goals.reduce((sum, goal) => sum + goal.targetMinutes * 60, 0) ?? 0)
 const ratio = computed(() => total.value ? Math.round((result.value!.goalSeconds / total.value) * 100) : 0)
 const daysSoFar = computed(() => result.value?.days.filter(item => item.date <= result.value!.today).length ?? 0)
@@ -54,7 +56,7 @@ function compactTime(seconds: number) {
 <template>
   <div class="review-page" :aria-busy="switching">
     <header class="review-header">
-      <h1>{{ t('Wochenrückblick') }}</h1>
+      <ModuleHeading>{{ t('Wochenrückblick') }}</ModuleHeading>
       <div v-if="result" class="review-header-actions">
         <PeriodNav :day="day || result.week" :loading="switching" :step="7" :current-label="t('Diese Woche')" @change="selectDay" />
         <button type="button" class="secondary action-button review-jump" :disabled="switching" @click="journal?.focus()">
@@ -84,6 +86,14 @@ function compactTime(seconds: number) {
           <small>{{ t('Zielzeit pro Tag') }}</small>
         </div>
       </dl>
+      <section v-if="activities.length" class="panel review-chart-panel">
+        <h2>{{ t('Aktivitäten') }}</h2>
+        <ul class="review-goal-list">
+          <li v-for="item in activities" :key="item.id" class="review-goal-line">
+            <strong>{{ item.title }}</strong><span>{{ duration(item.seconds) }}</span>
+          </li>
+        </ul>
+      </section>
 
       <div v-if="total || goals.length" class="review-grid" :class="{ 'review-with-goals': goals.length }">
         <section class="panel review-chart-panel" aria-labelledby="review-days">

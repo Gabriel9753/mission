@@ -39,7 +39,7 @@ func (s Planner) ClipIdea(ctx context.Context, digest []byte, key pgtype.UUID, b
 		if err != nil {
 			return err
 		}
-		entry, err = captureEntry(ctx, tx, account, key, "idea", body, source, nil)
+		entry, err = captureEntry(ctx, tx, account, key, "idea", "", body, source, nil)
 		return err
 	})
 	return entry.ID, err

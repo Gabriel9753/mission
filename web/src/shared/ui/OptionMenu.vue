@@ -1,6 +1,7 @@
 <script setup lang="ts" generic="T extends string | number | null">
 import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch, type Component } from 'vue'
 import { Check, ChevronDown } from '@lucide/vue'
+import { textFilter } from '../textFilter'
 import { t } from '../i18n/language'
 
 const props = defineProps<{
@@ -29,9 +30,10 @@ const active = ref(-1)
 const id = useId()
 function display(option: { label: string; literal?: boolean }) { return option.literal ? option.label : t(option.label) }
 const options = computed(() => {
-  const term = filtering.value ? (props.editable ? input.value : search.value)?.trim().toLocaleLowerCase() : ''
+  const term = filtering.value ? (props.editable ? input.value : search.value)?.trim() : ''
   if (!term) return props.options
-  return props.options.filter(option => String(option.value).toLowerCase().includes(term) || display(option).toLowerCase().includes(term))
+  const matches = textFilter(term)
+  return props.options.filter(option => matches(display(option)) || (option.value != null && matches(String(option.value))))
 })
 const value = computed(() => props.editable ? input.value : model.value)
 const selected = computed(() => props.options.find(option => option.value === value.value))
@@ -157,6 +159,12 @@ function outside(event: PointerEvent) {
   if (target instanceof Node && !root.value?.contains(target)) close()
 }
 
+// A searchable picker can receive its choices after the user has already typed.
+watch(options, rows => {
+  if (!open.value || !props.searchable) return
+  const current = rows[active.value]
+  if (!current || current.disabled) active.value = rows.findIndex(row => !row.disabled)
+})
 watch([listOpen, options], async () => {
   await nextTick()
   if (!listOpen.value || !popup.value) return

@@ -211,6 +211,21 @@ func serve(ctx context.Context, accounts store.Accounts) error {
 		knowledge.SetOllama(origin)
 	}
 	knowledge.Run(ctx)
+	go func() {
+		planner := store.Planner{DB: accounts.DB}
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			if err := planner.PurgeRemovedEntries(ctx); err != nil && ctx.Err() == nil {
+				slog.Warn("Abgelaufene Buchungen konnten nicht entfernt werden", "error", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
 	server := &http.Server{
 		Addr: address, Handler: httpapp.New(accounts, parsed, assets, mail, databaseUI, knowledge, login),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,

@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { t } from '../../shared/i18n/language'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { onBeforeRouteLeave, RouterLink, useRoute } from 'vue-router'
+import { onBeforeRouteLeave, RouterLink, useRouter, useRoute } from 'vue-router'
 import { ArrowLeft, Check, Coffee, NotebookPen, Pause, Play, RotateCcw, Timer } from '@lucide/vue'
 import { account, api, usePageRead } from '../../app/session'
-import { duration, focusSeconds, timerLabel, useAction, type FocusState, type PomodoroSettings, type PomodoroSound } from '../../shared/planner'
+import OptionMenu from '../../shared/ui/OptionMenu.vue'
+import { bookingOptions, type Choice } from '../time/activities'
+import { tabTimer, duration, focusSeconds, timerLabel, useAction, type FocusState, type PomodoroSettings, type PomodoroSound } from '../../shared/planner'
 import { focusModulePreferences } from '../../shared/focusModules'
 import FocusDock from './FocusDock.vue'
 import FocusCapture from './FocusCapture.vue'
@@ -16,6 +18,25 @@ import { PomodoroSignal } from './pomodoroSignal'
 
 const focus = ref<FocusState>()
 const read = usePageRead()
+const router = useRouter()
+const choices = ref<Choice[]>([])
+const switchOptions = computed(() => bookingOptions(choices.value.filter(item => item.focusable && item.id !== focus.value?.task?.id), account.value?.timezone ?? 'Europe/Berlin'))
+let keepRunning = false
+function background() {
+  if (!focus.value?.entryId || leaving.value || busy.value) return
+  keepRunning = true
+  void router.push({ name: 'home' }).finally(() => { keepRunning = false })
+}
+function switchTo(id?: number | null) {
+  if (!id || busy.value || leaving.value) return
+  mutation = run(async () => {
+    await flushNotes()
+    if (focus.value?.entryId) {
+      update(await api<FocusState>('/focus/start', { taskId: id, previous: focus.value.entryId }))
+    } else await load(id)
+    await router.replace({ name: 'focus', query: { aufgabe: id } })
+  })
+}
 const initialTask = Number(useRoute().query.aufgabe)
 const elapsed = ref(0)
 const baseline = ref(0)
@@ -27,7 +48,7 @@ const resetFeedback = ref(0)
 const leaving = ref(false)
 const signal = new PomodoroSignal()
 let syncedNotes = ''
-let noteTask: number | undefined
+let noteTarget: { id: number; entry: boolean } | undefined
 let pendingNotes: Promise<void> | undefined
 let noteTimer: ReturnType<typeof setTimeout>
 let mutation: Promise<void> | undefined
@@ -36,9 +57,12 @@ let refresh: ReturnType<typeof setInterval>
 
 function tick() { elapsed.value = (performance.now() - baseline.value) / 1000 }
 function update(next: FocusState) {
-  if (next.task?.id !== noteTask || notes.value === syncedNotes && !pendingNotes) {
-    noteTask = next.task?.id
-    syncedNotes = notes.value = next.task?.notes ?? ''
+  const entry = !!next.task?.activity
+  const id = entry ? next.entryId : next.task?.id
+  if (id !== noteTarget?.id || entry !== noteTarget?.entry || notes.value === syncedNotes && !pendingNotes) {
+    noteTarget = id ? { id, entry } : undefined
+    notesError.value = ''
+    syncedNotes = notes.value = next.task?.activity ? next.entryNote : next.task?.notes ?? ''
     notesStatus.value = ''
   }
   focus.value = next
@@ -49,13 +73,15 @@ function update(next: FocusState) {
 async function load(preferredTask = focus.value?.task?.id) {
   const query = preferredTask
     ? '?taskId=' + preferredTask
-    : preferredTask === undefined && Number.isSafeInteger(initialTask) && initialTask > 0 ? '?goalTaskId=' + initialTask : ''
+    : preferredTask === undefined && Number.isSafeInteger(initialTask) && initialTask > 0 ? '?taskId=' + initialTask : ''
   update(await read<FocusState>('/focus' + query))
 }
 const seconds = computed(() => focus.value ? focusSeconds(focus.value, elapsed.value) : 0)
 const time = computed(() => timerLabel(seconds.value))
+watch([time, () => focus.value?.entryId], ([value, running]) => { tabTimer.value = running ? value : '' })
 const modules = computed(() => focusModulePreferences(account.value?.focusModules)
-  .filter(module => module.visible && (module.id !== 'notes' || focus.value?.task)))
+  .filter(module => module.visible && (module.id !== 'notes' || focus.value?.task && !focus.value.task.activity)
+    && (module.id !== 'checklist' || !focus.value?.task?.activity)))
 const pomodoro = computed(() => focus.value?.pomodoro)
 const phase = computed(() => pomodoro.value?.enabled ? pomodoro.value.phase : null)
 const onBreak = computed(() => phase.value?.kind === 'break')
@@ -106,6 +132,7 @@ function changePomodoro(change: PomodoroAction) {
   if ((change.action === 'enable' && change.enabled && pomodoro.value?.sound !== 'off') ||
       (change.action === 'settings' && change.sound !== 'off')) void signal.arm().catch(() => {})
   mutation = run(async () => {
+    await flushNotes()
     update(await api<FocusState>('/focus/pomodoro', { taskId: task.id, ...change }))
     if (change.action === 'reset') resetFeedback.value++
   })
@@ -122,39 +149,45 @@ function toggle() {
   const state = focus.value
   if (!state?.task || busy.value || leaving.value) return
   armSignal()
-  mutation = run(async () => update(await api<FocusState>(
-    state.entryId ? '/focus/pause' : '/focus/start',
-    state.entryId ? { entryId: state.entryId } : { taskId: state.task!.id },
-  )))
+  mutation = run(async () => {
+    await flushNotes()
+    update(await api<FocusState>(
+      state.entryId ? '/focus/pause' : '/focus/start',
+      state.entryId ? { entryId: state.entryId } : { taskId: state.task!.id },
+    ))
+  })
 }
 
 function complete() {
   const task = focus.value?.task
-  if (!task || leaving.value) return
+  if (!task || task.activity || leaving.value) return
   mutation = run(async () => {
     await flushNotes()
     await api('/tasks/complete', { id: task.id, complete: true })
+    choices.value = choices.value.filter(item => item.id !== task.id)
     await load(0)
   })
 }
 
 async function flushNotes() {
   clearTimeout(noteTimer)
-  const id = noteTask
-  if (!id) return
+  const target = noteTarget
+  if (!target) return
+  const { id, entry } = target
   try {
     do {
       if (!pendingNotes && syncedNotes !== notes.value) {
         const text = notes.value
         notesStatus.value = 'Speichert …'
-        pendingNotes = api('/tasks/notes', { id, notes: text }).then(() => {
+        const request = entry ? api('/log/note', { id, note: text }) : api('/tasks/notes', { id, notes: text })
+        pendingNotes = request.then(() => {
           syncedNotes = text
           notesStatus.value = 'Gespeichert'
           notesError.value = ''
         }).finally(() => { pendingNotes = undefined })
       }
       if (pendingNotes) await pendingNotes
-    } while (noteTask === id && syncedNotes !== notes.value)
+    } while (noteTarget === target && syncedNotes !== notes.value)
   } catch (cause) {
     notesError.value = (cause as Error).message
     notesStatus.value = ''
@@ -174,6 +207,11 @@ function onVisible() {
 function shortcut(event: KeyboardEvent) {
   if (event.defaultPrevented || event.isComposing || document.querySelector('dialog[open]')) return
   if (event.target instanceof Element && event.target.closest('.focus-dock-panel')) return
+  if (event.code === 'KeyB' && !event.repeat && !event.altKey && !event.metaKey && !event.ctrlKey &&
+      !(event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]'))) {
+    event.preventDefault()
+    background()
+  }
   if (event.code === 'Space' && !event.repeat && !event.isComposing &&
       !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey &&
       !(event.target instanceof Element && event.target.closest('input, textarea, select, button, a[href], summary, [contenteditable]'))) {
@@ -192,13 +230,13 @@ onBeforeRouteLeave(async () => {
   leaving.value = true
   try {
     await mutation
-    // Pause first so time stops even if a note still needs attention.
+    await flushNotes()
+    if (keepRunning) return true
     await api('/focus/leave', {})
     if (focus.value?.entryId) {
       const state = focus.value
       update({ ...state, entryId: null, startedAt: null, trackedSeconds: seconds.value })
     }
-    await flushNotes()
     return true
   } catch (cause) {
     if (!account.value) return true
@@ -208,13 +246,17 @@ onBeforeRouteLeave(async () => {
 })
 
 onMounted(() => {
-  void run(load)
+  void run(async () => {
+    await load()
+    choices.value = await read<Choice[]>('/tasks/options') ?? []
+  })
   clock = setInterval(tick, 250)
   refresh = setInterval(onVisible, 15000)
   document.addEventListener('visibilitychange', onVisible)
   window.addEventListener('keydown', shortcut)
 })
 onUnmounted(() => {
+  tabTimer.value = ''
   clearInterval(clock)
   clearInterval(refresh)
   clearTimeout(noteTimer)
@@ -245,6 +287,11 @@ onUnmounted(() => {
         </template>
       </aside>
     </header>
+    <div v-if="focus" class="actions focus-switch">
+      <OptionMenu v-if="switchOptions.length" :model-value="null" searchable :options="switchOptions" :disabled="busy || leaving"
+        :label="t('Aufgabe oder Aktivität wechseln')" :placeholder="t('Aufgabe oder Aktivität wechseln')" @update:model-value="switchTo" />
+      <button v-if="focus.entryId" class="secondary compact action-button" aria-keyshortcuts="B" :disabled="busy || leaving" @click="background">{{ t('Weiterlaufen lassen') }} <kbd>B</kbd></button>
+    </div>
     <span class="sr-only" role="status"><span v-if="resetFeedback" :key="resetFeedback">{{ t('Pomodoro-Phase zurückgesetzt.') }}</span></span>
     <p v-if="error" class="notice" role="alert">{{ t(error) }} <button class="secondary" @click="run(load)">{{ t('Neu laden') }}</button></p>
     <div v-if="focus" class="focus-stage" :class="{ 'with-tree': focus.goalTarget && focus.task?.goalId && account?.focusTree }">
@@ -277,7 +324,12 @@ onUnmounted(() => {
                 aria-keyshortcuts="Space" :title="t('Leertaste')" @click="toggle"><Pause v-if="focus.entryId" :size="18" /><Play v-else :size="18" /> {{ t(primaryAction) }}</button>
         <button v-if="phase?.kind === 'work'" type="button" class="action-button" :class="overtime ? 'primary' : 'secondary'"
                 :disabled="busy || leaving" @click="changePomodoro({ action: 'break', phaseId: phase.id })"><Coffee :size="18" />{{ t('Pause beginnen') }}</button>
-        <button type="button" class="secondary action-button focus-finish-action" :disabled="busy || leaving" aria-keyshortcuts="Control+Enter Meta+Enter" :title="t('Strg / ⌘') + ' + Enter'" @click="complete"><Check :size="18" /> {{ t('Erledigen') }}</button>
+        <button v-if="!focus.task.activity" type="button" class="secondary action-button focus-finish-action" :disabled="busy || leaving" aria-keyshortcuts="Control+Enter Meta+Enter" :title="t('Strg / ⌘') + ' + Enter'" @click="complete"><Check :size="18" /> {{ t('Erledigen') }}</button>
+      </div>
+      <div v-if="focus.task.activity && focus.entryId" class="field booking-note">
+        <textarea v-model="notes" rows="2" maxlength="4096" :aria-label="t('Buchungsnotiz')" :placeholder="t('Was hast du gemacht?')" :disabled="busy || leaving"
+          @input="scheduleNoteSave" @blur="flushNotes().catch(() => {})"></textarea>
+        <small role="status">{{ t(notesError || notesStatus) }}</small>
       </div>
     </section>
     <section v-else class="focus-panel focus-empty">
@@ -294,3 +346,10 @@ onUnmounted(() => {
     <p v-else-if="!error" role="status">{{ t('Lädt …') }}</p>
   </div>
 </template>
+
+<style scoped>
+.focus-switch { justify-content: center; margin-top: .8rem; flex-wrap: wrap; }
+.focus-switch :deep(input) { width: min(19rem, 86vw); font-size: .83rem; }
+.booking-note { width: min(26rem, 100%); margin-inline: auto; }
+.booking-note small { color: var(--muted); }
+</style>

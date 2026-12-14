@@ -108,7 +108,7 @@ func validWorkspace(data store.WorkspaceData) bool {
 		}
 	}
 	for _, task := range data.Tasks {
-		if !validTitle(task.Title, 240) || len(task.Notes) > 4096 || !validDate(task.Day) || !validDate(task.SeriesDay) || !validTaskColor(task.Color) || len(task.Checklist) > store.TaskChecklistLimit {
+		if task.Activity && (task.Day != nil || task.CompletedAt != nil || task.SeriesID != nil) || !validTitle(task.Title, 240) || len(task.Notes) > 4096 || !validDate(task.Day) || !validDate(task.SeriesDay) || !validTaskColor(task.Color) || len(task.Checklist) > store.TaskChecklistLimit {
 			return false
 		}
 		for _, step := range task.Checklist {
@@ -134,7 +134,7 @@ func validWorkspace(data store.WorkspaceData) bool {
 		}
 	}
 	for _, idea := range data.Ideas {
-		if strings.TrimSpace(idea.Body) == "" && len(idea.Attachments) == 0 || !validIdeaBody(idea.Body) || idea.CreatedAt.IsZero() ||
+		if idea.Title != "" && !validTitle(idea.Title, 240) || idea.Title == "" && strings.TrimSpace(idea.Body) == "" && len(idea.Attachments) == 0 || !validIdeaBody(idea.Body) || idea.CreatedAt.IsZero() ||
 			len(idea.Summary) > 1400 || !validIdeaBody(idea.Summary) ||
 			!idea.ExpiresAt.After(idea.CreatedAt) || !validateIdeaUploads(idea.Attachments) || len(idea.Notes) > store.IdeaNotesLimit {
 			return false
@@ -193,7 +193,7 @@ func workspaceCSV(data store.WorkspaceData) string {
 	writer := csv.NewWriter(&output)
 	_ = writer.Write([]string{"title", "day", "goal", "notes", "completed", "color", "archived"})
 	for _, task := range data.Tasks {
-		if task.Deleted != nil {
+		if task.Activity || task.Deleted != nil {
 			continue
 		}
 		var day, goal, color string

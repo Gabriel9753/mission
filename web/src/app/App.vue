@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch, watchEffect } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { ArrowUpRight, CloudOff, Database, Ellipsis, ExternalLink, LogOut, Users, X } from '@lucide/vue'
 import { account, api, ApiError, setSession, type Account } from './session'
+import { tabTimer } from '../shared/planner'
 import CommandPalette from './CommandPalette.vue'
 import AccountAvatar from '../features/account/AccountAvatar.vue'
 import FocusEntry from '../features/focus/FocusEntry.vue'
@@ -34,7 +35,7 @@ const titles: Record<string, string> = {
 }
 watchEffect(() => {
   const title = titles[String(route.name)]
-  document.title = title ? t(title) + ' · Mission' : 'Mission'
+  document.title = (tabTimer.value && account.value ? tabTimer.value + ' · ' : '') + (title ? t(title) + ' · Mission' : 'Mission')
 })
 
 async function redirect() {

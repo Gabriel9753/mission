@@ -12,6 +12,7 @@ import (
 )
 
 type Idea struct {
+	Title          string     `json:"title"`
 	ID             int64      `json:"id"`
 	Body           string     `json:"body"`
 	CreatedAt      time.Time  `json:"createdAt"`
@@ -38,7 +39,7 @@ const IdeaBodyLimit = 128 << 10
 
 var ErrIdeaFiles = errors.New("invalid idea attachments")
 
-const ideaFields = `SELECT i.id,i.body,i.created_at,i.updated_at,i.expires_at,i.pinned,i.completed,
+const ideaFields = `SELECT i.title,i.id,i.body,i.created_at,i.updated_at,i.expires_at,i.pinned,i.completed,
 	CASE WHEN i.account_id=$1 THEN i.task_id END,
 	COALESCE((SELECT jsonb_agg(jsonb_build_object('id',l.id,'url',l.url,'title',l.title,'description',l.description,
 		'processed',l.processed_at IS NOT NULL,'processingError',l.processing_error,'summary',l.summary,'summaryError',l.summary_error,
@@ -49,7 +50,7 @@ const ideaFields = `SELECT i.id,i.body,i.created_at,i.updated_at,i.expires_at,i.
 			(a.summary_model<>l.summary_model OR a.summary_provider<>l.summary_provider),false)) ORDER BY l.position,l.id)
 		FROM idea_links l WHERE l.idea_id=i.id), '[]'::jsonb),
 	COALESCE((SELECT jsonb_agg(jsonb_build_object('id',f.id,'name',f.name,'mime',f.mime,'size',f.size,'inlineKey',COALESCE(f.inline_key::text,''),
-		'processed',f.processed_at IS NOT NULL,'processingError',f.processing_error,'summary',f.summary,'summaryError',f.summary_error,
+		'excerpt',left(f.source_text,350),'processed',f.processed_at IS NOT NULL,'processingError',f.processing_error,'summary',f.summary,'summaryError',f.summary_error,
 		'summaryPending',COALESCE(f.mime='application/pdf' AND (k.api_key IS NOT NULL OR a.summary_provider='ollama') AND a.summary_model<>'' AND
 			f.processed_at IS NOT NULL AND (f.source_text<>'' OR a.ocr AND a.summary_provider<>'ollama') AND
 			(a.summary_model<>f.summary_model OR a.summary_provider<>f.summary_provider),false)) ORDER BY f.id)
@@ -89,10 +90,10 @@ func scanIdea(row pgx.CollectableRow) (Idea, error) {
 }
 
 func (s Planner) SaveIdea(ctx context.Context, account, id int64, body string, files []IdeaUpload, remove []int64, key pgtype.UUID) (Idea, error) {
-	return s.SaveIdeaInCollection(ctx, account, id, body, files, remove, key, nil)
+	return s.SaveIdeaInCollection(ctx, account, id, body, files, remove, key, nil, "")
 }
 
-func (s Planner) SaveIdeaInCollection(ctx context.Context, account, id int64, body string, files []IdeaUpload, remove []int64, key pgtype.UUID, collection *int64) (Idea, error) {
+func (s Planner) SaveIdeaInCollection(ctx context.Context, account, id int64, body string, files []IdeaUpload, remove []int64, key pgtype.UUID, collection *int64, title string) (Idea, error) {
 	err := s.write(ctx, func(tx pgx.Tx) error {
 		if key.Valid {
 			err := tx.QueryRow(ctx, "SELECT entry_id FROM quick_capture_receipts WHERE account_id=$1 AND request_key=$2 AND kind='idea'",
@@ -102,13 +103,13 @@ func (s Planner) SaveIdeaInCollection(ctx context.Context, account, id int64, bo
 			}
 		}
 		if id == 0 {
-			if err := insertIdea(ctx, tx, account, body, collection, &id); err != nil {
+			if err := insertIdea(ctx, tx, account, title, body, collection, &id); err != nil {
 				return err
 			}
-		} else if err := tx.QueryRow(ctx, `UPDATE ideas SET body=$3,
-			updated_at=CASE WHEN body IS DISTINCT FROM $3 OR $4 THEN now() ELSE updated_at END
+		} else if err := tx.QueryRow(ctx, `UPDATE ideas SET body=$3,title=$5,
+			updated_at=CASE WHEN body IS DISTINCT FROM $3 OR $4 OR title IS DISTINCT FROM $5 THEN now() ELSE updated_at END
 			WHERE id=$2 AND EXISTS(SELECT 1 FROM accessible_ideas WHERE idea_id=$2 AND account_id=$1 AND can_edit)
-			RETURNING id`, account, id, body, len(files)+len(remove) > 0).Scan(&id); err != nil {
+			RETURNING id`, account, id, body, len(files)+len(remove) > 0, title).Scan(&id); err != nil {
 			return err
 		}
 		if len(remove) != 0 {
@@ -124,7 +125,7 @@ func (s Planner) SaveIdeaInCollection(ctx context.Context, account, id int64, bo
 		for _, file := range files {
 			size += len(file.Data)
 		}
-		if count > IdeaFilesPerEntry || size > IdeaTotalFileLimit || count == 0 && body == "" {
+		if count > IdeaFilesPerEntry || size > IdeaTotalFileLimit || count == 0 && strings.TrimSpace(body) == "" && title == "" {
 			return ErrIdeaFiles
 		}
 		if err := insertIdeaFiles(ctx, tx, id, files); err != nil {
@@ -238,13 +239,13 @@ func ideaTaskText(body string) (title, notes string) {
 func (s Planner) ConvertIdea(ctx context.Context, account, id int64, day *time.Time) (ConvertedIdea, error) {
 	var task ConvertedIdea
 	err := s.write(ctx, func(tx pgx.Tx) error {
-		var body, fileName string
+		var title, body, fileName string
 		var linked *int64
-		if err := tx.QueryRow(ctx, `SELECT body, COALESCE((SELECT name FROM idea_files f WHERE f.idea_id=i.id ORDER BY f.id LIMIT 1),''), (SELECT id FROM tasks t WHERE t.id = i.task_id
+		if err := tx.QueryRow(ctx, `SELECT i.title,body, COALESCE((SELECT name FROM idea_files f WHERE f.idea_id=i.id ORDER BY f.id LIMIT 1),''), (SELECT id FROM tasks t WHERE t.id = i.task_id
 			AND assignee_id = $1 AND deleted_at IS NULL) FROM ideas i
 			JOIN accessible_ideas access ON access.idea_id=i.id AND access.account_id=$1
 			WHERE i.id=$2 AND access.can_move FOR UPDATE OF i`,
-			account, id).Scan(&body, &fileName, &linked); err != nil {
+			account, id).Scan(&title, &body, &fileName, &linked); err != nil {
 			return err
 		}
 		if linked != nil {
@@ -253,8 +254,16 @@ func (s Planner) ConvertIdea(ctx context.Context, account, id int64, day *time.T
 		}
 		text := strings.TrimSpace(inlineImage.ReplaceAllString(body, ""))
 		fields := capturedTask(strings.TrimPrefix(text, "# "), "")
+		if title != "" {
+			fields.Title = title
+			fields.Notes = ClipText(text, 4096)
+		}
 		if fields.Title == "" {
 			fields.Title, _ = ideaTaskText(fileName)
+			if title != "" {
+				fields.Title = title
+				fields.Notes = ClipText(text, 4096)
+			}
 			if fields.Title == "" {
 				fields.Title = "Idee"
 			}

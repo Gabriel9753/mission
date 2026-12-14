@@ -2,10 +2,8 @@ import { createApp } from 'vue'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import App from './app/App.vue'
 import SignIn from './features/account/SignIn.vue'
-import Workspace from './features/account/Workspace.vue'
 import Planner from './features/planning/Planner.vue'
 import Goals from './features/planning/Goals.vue'
-import Focus from './features/focus/Focus.vue'
 import TimeLog from './features/time/TimeLog.vue'
 import Review from './features/time/Review.vue'
 import History from './features/library/History.vue'
@@ -41,8 +39,9 @@ const router = createRouter({
     { path: '/plan', name: 'plan', component: Planner },
     { path: '/inbox', name: 'inbox', component: Planner },
     { path: '/eingang', redirect: { name: 'inbox' } },
+    { path: '/aktivitaeten', name: 'activities', component: () => import('./features/time/Activities.vue') },
     { path: '/ziele', name: 'goals', component: Goals },
-    { path: '/fokus', name: 'focus', component: Focus },
+    { path: '/fokus', name: 'focus', component: () => import('./features/focus/Focus.vue') },
     { path: '/logbuch', name: 'log', component: TimeLog },
     { path: '/kalender', redirect: { name: 'log' } },
     { path: '/rueckblick', name: 'review', component: Review },
@@ -50,7 +49,7 @@ const router = createRouter({
     { path: '/suche', name: 'search', component: WorkspaceSearch },
     { path: '/erfassen', name: 'capture', component: QuickCapture },
     { path: '/archiv', name: 'history', component: History },
-    { path: '/konto', name: 'account', component: Workspace },
+    { path: '/konto', name: 'account', component: () => import('./features/account/Workspace.vue') },
     { path: '/anmelden', name: 'login', component: SignIn },
     { path: '/einladung/:token', name: 'invite', component: SignIn },
     { path: '/passwort-vergessen', name: 'password-request', component: AccountLink },

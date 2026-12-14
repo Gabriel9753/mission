@@ -7,6 +7,7 @@ export type ReflectionDraft = { text: Reflection; stored: Reflection; saving: bo
 function emptySession() {
   return {
     idea: ref(''),
+    ideaTitle: ref(''),
     focusCapture: ref(''),
     ideaFiles: shallowRef<File[]>([]),
     titles: ref<Record<string, string>>({}),

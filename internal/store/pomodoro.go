@@ -44,7 +44,7 @@ func (s Planner) ChangePomodoro(ctx context.Context, account int64, input Pomodo
 	return s.write(ctx, func(tx pgx.Tx) error {
 		var task int64
 		if err := tx.QueryRow(ctx, `SELECT id FROM tasks WHERE id=$2 AND assignee_id=$1 AND deleted_at IS NULL
-			AND archived_at IS NULL AND completed_at IS NULL AND (planned_date=$3 OR (planned_date<$3 AND series_id IS NULL))
+			AND archived_at IS NULL AND completed_at IS NULL AND (activity OR planned_date=$3 OR (planned_date<$3 AND series_id IS NULL))
 			AND EXISTS (SELECT 1 FROM accounts WHERE id=$1 AND disabled_at IS NULL) FOR UPDATE`, account, input.TaskID, day).Scan(&task); err != nil {
 			return err
 		}

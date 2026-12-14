@@ -51,3 +51,15 @@ func TestMondayPreservesLocalWeekBoundary(t *testing.T) {
 		t.Fatalf("expected a 167-hour week beginning March 24, got %v", start)
 	}
 }
+
+func TestActivityTotalsKeepDistinctActivitiesAndIgnoreTasks(t *testing.T) {
+	result := activityTotals([]store.Entry{
+		{TaskID: 1, TaskTitle: "Meeting", Activity: true, Seconds: 1800},
+		{TaskID: 1, TaskTitle: "Meeting", Activity: true, Seconds: 300},
+		{TaskID: 2, TaskTitle: "Meeting", Activity: true, Seconds: 420},
+		{TaskID: 3, TaskTitle: "Meeting", Seconds: 900},
+	})
+	if len(result) != 2 || result[0].Seconds != 2100 || result[1].Seconds != 420 {
+		t.Fatal(result)
+	}
+}

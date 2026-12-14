@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ModuleHeading from '../../shared/ui/ModuleHeading.vue'
 import OptionMenu from '../../shared/ui/OptionMenu.vue'
 import { locale, t } from '../../shared/i18n/language'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
@@ -6,6 +7,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ArchiveRestore, ArrowDownWideNarrow, CalendarPlus, Check, ChevronRight, Circle, Flag, ListFilter, Plus, Search, Settings2, Trash2, Users } from '@lucide/vue'
 import { api, usePageRead } from '../../app/session'
 import { dateLabel, duration, useAction, type Goal, type Task } from '../../shared/planner'
+import type { Choice } from '../time/activities'
 import TeamGoal from './TeamGoal.vue'
 import TaskSettings from './TaskSettings.vue'
 import EditorDialog from '../../shared/ui/EditorDialog.vue'
@@ -15,6 +17,22 @@ import ColorPicker from '../../shared/ui/ColorPicker.vue'
 import TaskTitleInput from './TaskTitleInput.vue'
 import { recordTaskTitle } from './taskSuggestions'
 
+const unassigned = ref<Choice[]>([])
+const dragging = ref<number>()
+const over = ref<number>()
+async function loadUnassigned() {
+  const choices = await read<Choice[]>('/tasks/options')
+  unassigned.value = (choices ?? []).filter(item => item.open && !item.goalId && !item.activity)
+}
+function assign(goal: Goal, id?: number | null) {
+  dragging.value = over.value = undefined
+  if (!id || goal.shared || goal.archived) return
+  void run(async () => {
+    await api('/tasks/assign', { taskId: id, goalId: goal.id })
+    unassigned.value = unassigned.value.filter(task => task.id !== id)
+    if (selected.value === goal.id) await loadTasks(goal.id)
+  })
+}
 const goals = ref<Goal[]>([])
 const query = ref('')
 const kind = ref<'' | 'personal' | 'shared'>('')
@@ -45,7 +63,7 @@ const draft = ref<Goal>()
 const selectedGoal = computed(() => goals.value.find(goal => goal.id === Number(route.query.ziel)))
 const selected = computed(() => selectedGoal.value?.id)
 const goalTasks = ref<{ today: string; tasks: Task[] }>()
-const activeTasks = computed(() => goalTasks.value?.tasks.filter(task => !task.completedAt) ?? [])
+const activeTasks = computed(() => goalTasks.value?.tasks.filter(task => !task.completedAt && !task.activity) ?? [])
 const completedTasks = computed(() => goalTasks.value?.tasks.filter(task => task.completedAt) ?? [])
 const taskProblem = ref('')
 const quickTitle = ref('')
@@ -55,7 +73,10 @@ const { busy, error, run } = useAction()
 const deleteDialog = ref<HTMLDialogElement>()
 let taskRead = 0
 
-async function load() { goals.value = (await read<Goal[]>('/goals?progress=1')) ?? [] }
+async function load() {
+  const [list] = await Promise.all([read<Goal[]>('/goals?progress=1'), loadUnassigned()])
+  goals.value = list ?? []
+}
 
 function progress(goal: Goal) {
   return Math.min(goal.weekSeconds ?? 0, goal.targetMinutes * 60)
@@ -170,7 +191,7 @@ onMounted(() => run(load))
 <template>
   <div class="goals-page">
   <div class="page-heading product-heading">
-    <h1>{{ t('Ziele') }}</h1>
+    <ModuleHeading>{{ t('Ziele') }}</ModuleHeading>
     <div class="actions">
       <button type="button" class="primary action-button" :disabled="busy" @click="edit()"><Plus :size="17" /> {{ t('Neues Ziel') }}</button>
     </div>
@@ -215,12 +236,26 @@ onMounted(() => run(load))
   <EmptyState v-else-if="goals.length && !matchedGoals.length" :icon="Search" :title="t('Keine passenden Ziele.')">
     <button type="button" class="secondary compact" @click="query = ''; kind = ''">{{ t('Filter zurücksetzen') }}</button>
   </EmptyState>
+  <details v-if="unassigned.length && kind !== 'shared'" class="unassigned">
+    <summary>{{ t('Aufgaben ohne Ziel') }} · {{ unassigned.length }}</summary>
+    <p class="hint">{{ t('Ziehe eine Aufgabe auf ein persönliches Ziel oder wähle sie im geöffneten Ziel aus.') }}</p>
+    <div class="actions">
+      <button v-for="task in unassigned"  :key="task.id" draggable="true" class="secondary compact"
+        @dragstart="dragging = task.id; $event.dataTransfer?.setData('text/plain', task.title)"
+        @dragend="dragging = over = undefined"
+        @click="selectedGoal && !selectedGoal.archived && !selectedGoal.shared && assign(selectedGoal, task.id)">
+        {{ task.title }}
+      </button>
+    </div>
+  </details>
   <template v-for="archived in [false, true]" :key="String(archived)">
     <component :is="archived ? 'details' : 'div'" v-if="matchedGoals.some(goal => goal.archived === archived)" :class="{ 'done-group goal-archive': archived }"
                :open="archived && (selectedGoal?.archived || !!term) ? true : undefined">
     <summary v-if="archived" class="done-label"><ChevronRight :size="14" /> {{ t('Abgeschlossene Ziele (') }}{{ archivedCount }})</summary>
     <ul class="goal-grid goal-roster" :aria-label="t(archived ? 'Abgeschlossene Ziele' : 'Aktive Ziele')">
       <li v-for="goal in matchedGoals.filter(item => item.archived === archived)" :key="goal.id"
+          @dragover.prevent="over = dragging && !goal.shared && !goal.archived ? goal.id : undefined"
+          @drop.prevent="assign(goal, dragging)" :data-drop="over === goal.id || undefined"
           :class="['goal-row', 'goal-' + goal.color, { 'is-expanded': selected === goal.id }]">
         <div class="goal-row-main creation-row">
           <button :id="'goal-toggle-' + goal.id" type="button" class="goal-row-toggle creation-heading" :aria-expanded="selected === goal.id"
@@ -245,6 +280,11 @@ onMounted(() => run(load))
         </div>
         <TeamGoal v-if="selected === goal.id && goal.shared" :id="'goal-panel-' + goal.id" :goal="goal" />
         <div v-else-if="selected === goal.id" :id="'goal-panel-' + goal.id" class="goal-task-pane">
+          <OptionMenu v-if="!archived && unassigned.length" searchable :model-value="null" :label="t('Bestehende Aufgabe zuordnen')"
+            :placeholder="t('Bestehende Aufgabe zuordnen')" :disabled="busy"
+            :options="unassigned.map(task => ({ value: task.id, label: task.title, literal: true }))" @update:model-value="assign(goal, $event)" />
+          <RouterLink v-for="item in goalTasks?.tasks.filter(item => item.activity)" :key="item.id" class="button secondary compact"
+            :to="{ name: 'activities', query: { id: item.id } }">{{ t('Aktivität') }} · {{ item.title }}</RouterLink>
           <form v-if="!archived" class="quick-add" @submit.prevent="addTask(goal)">
             <Plus :size="16" />
             <TaskTitleInput :id="'goal-task-input-' + goal.id" v-model="quickTitle" :placeholder="t('Aufgabe zu diesem Ziel erfassen')" :aria-label="t('Aufgabe zu diesem Ziel erfassen')" />
@@ -281,3 +321,11 @@ onMounted(() => run(load))
   </TaskSettings>
   </div>
 </template>
+
+<style scoped>
+.unassigned { margin-block: 1rem; color: var(--muted); font-size: .85rem; }
+.unassigned summary { cursor: pointer; }
+.unassigned .actions { margin-top: .5rem; flex-wrap: wrap; max-height: 10rem; overflow: auto; }
+.unassigned button { cursor: grab; }
+.goal-row[data-drop] { outline: 2px solid var(--accent); }
+</style>

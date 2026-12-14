@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ModuleHeading from '../../shared/ui/ModuleHeading.vue'
 import OptionMenu from '../../shared/ui/OptionMenu.vue'
 import { t } from '../../shared/i18n/language'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
@@ -620,7 +621,7 @@ watch([() => route.query.aufgabe, tasks, switching], ([id, cards, changing]) => 
 <template>
   <div class="page-heading product-heading planner-heading" :class="{ 'today-heading': todayView }">
     <div>
-      <h1>{{ inbox ? 'Inbox' : todayView && plan ? dateLabel(plan.day, { weekday: 'long', day: 'numeric', month: 'long' }) : todayView ? t('Heute') : t('Wochenplan') }}</h1>
+      <ModuleHeading>{{ inbox ? 'Inbox' : todayView && plan ? dateLabel(plan.day, { weekday: 'long', day: 'numeric', month: 'long' }) : todayView ? t('Heute') : t('Wochenplan') }}</ModuleHeading>
     </div>
     <div class="actions planner-heading-actions">
       <PlannerInsights :goals="insightGoals" :time="todayView ? todayInsight : undefined" />

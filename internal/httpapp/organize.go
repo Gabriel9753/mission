@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"mission/internal/store"
 )
@@ -154,6 +155,7 @@ func ideaSave(p planRequest) {
 	_ = http.NewResponseController(p.w).SetWriteDeadline(time.Now().Add(45 * time.Second))
 	var input struct {
 		ID           int64              `json:"id"`
+		Title        string             `json:"title"`
 		Body         string             `json:"body"`
 		Files        []store.IdeaUpload `json:"files"`
 		Remove       []int64            `json:"remove"`
@@ -163,7 +165,11 @@ func ideaSave(p planRequest) {
 	if !decodeLimit(p.w, p.r, &input, (4*store.IdeaTotalFileLimit/3)+(32<<10)+6*store.IdeaBodyLimit) {
 		return
 	}
-	input.Body = strings.TrimSpace(input.Body)
+	input.Title = strings.TrimSpace(input.Title)
+	if utf8.RuneCountInString(input.Title) > 240 || strings.ContainsRune(input.Title, 0) {
+		p.invalid("Der Titel darf höchstens 240 Zeichen enthalten.")
+		return
+	}
 	if input.CollectionID != nil && (input.ID != 0 || *input.CollectionID < 1) {
 		p.invalid("Wähle eine gültige Collection.")
 		return
@@ -181,7 +187,7 @@ func ideaSave(p planRequest) {
 		p.invalid("Die Schnellerfassung enthält ungültige Daten.")
 		return
 	}
-	data, err := p.store.SaveIdeaInCollection(p.r.Context(), p.account, input.ID, input.Body, input.Files, input.Remove, key, input.CollectionID)
+	data, err := p.store.SaveIdeaInCollection(p.r.Context(), p.account, input.ID, input.Body, input.Files, input.Remove, key, input.CollectionID, input.Title)
 	if errors.Is(err, store.ErrIdeaFiles) {
 		p.invalid("Eine Idee braucht Text oder einen Anhang. Pro Idee sind bis zu sechs Dateien und 24 MB möglich.")
 		return
@@ -290,4 +296,30 @@ func ideaConvert(p planRequest) {
 		task, err := p.store.ConvertIdea(p.r.Context(), p.account, input.ID, day)
 		p.answer(task, err)
 	}
+}
+
+func manageFiles(p planRequest) {
+	if p.r.Method == http.MethodGet {
+		files, err := p.store.Files(p.r.Context(), p.account)
+		p.answer(files, err)
+		return
+	}
+	var input struct {
+		ID     int64
+		Name   string
+		Delete bool
+	}
+	if !decode(p.w, p.r, &input) {
+		return
+	}
+	if !input.Delete && (input.Name == "" || store.CleanIdeaFilename(input.Name) != input.Name) || input.Delete && input.Name != "" {
+		p.invalid("Prüfe den Dateinamen.")
+		return
+	}
+	err := p.store.ManageFile(p.r.Context(), p.account, input.ID, input.Name)
+	if errors.Is(err, store.ErrConflict) || errors.Is(err, store.ErrIdeaFiles) || errors.Is(err, pgx.ErrNoRows) {
+		p.invalid("Prüfe Dateiname, Endung und Zugriffsrechte.")
+		return
+	}
+	p.answer(nil, err)
 }

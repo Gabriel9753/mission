@@ -55,17 +55,17 @@ func capturedTask(body, source string) Task {
 	return Task{Title: title, Notes: ClipText(notes, maxNotes)}
 }
 
-func (s Planner) QuickCapture(ctx context.Context, account int64, requestKey pgtype.UUID, kind, body, source string, collection *int64) (CapturedEntry, error) {
+func (s Planner) QuickCapture(ctx context.Context, account int64, requestKey pgtype.UUID, kind, title, body, source string, collection *int64) (CapturedEntry, error) {
 	var entry CapturedEntry
 	err := s.write(ctx, func(tx pgx.Tx) error {
 		var err error
-		entry, err = captureEntry(ctx, tx, account, requestKey, kind, body, source, collection)
+		entry, err = captureEntry(ctx, tx, account, requestKey, kind, title, body, source, collection)
 		return err
 	})
 	return entry, err
 }
 
-func captureEntry(ctx context.Context, tx pgx.Tx, account int64, requestKey pgtype.UUID, kind, body, source string, collection *int64) (CapturedEntry, error) {
+func captureEntry(ctx context.Context, tx pgx.Tx, account int64, requestKey pgtype.UUID, kind, title, body, source string, collection *int64) (CapturedEntry, error) {
 	entry := CapturedEntry{Kind: kind}
 	err := tx.QueryRow(ctx, "SELECT entry_id, kind FROM quick_capture_receipts WHERE account_id = $1 AND request_key = $2",
 		account, requestKey).Scan(&entry.ID, &entry.Kind)
@@ -81,7 +81,7 @@ func captureEntry(ctx context.Context, tx pgx.Tx, account int64, requestKey pgty
 	entry.Kind = kind
 	if kind == "idea" {
 		text := captureText(body, source)
-		err = insertIdea(ctx, tx, account, text, collection, &entry.ID)
+		err = insertIdea(ctx, tx, account, title, text, collection, &entry.ID)
 		if err == nil {
 			err = updateIdeaLinks(ctx, tx, entry.ID, text)
 		}

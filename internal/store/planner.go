@@ -85,6 +85,7 @@ func (s Planner) SaveGoal(ctx context.Context, account int64, goal Goal, week ti
 }
 
 type Task struct {
+	Activity    bool       `json:"activity"`
 	ID          int64      `json:"id"`
 	Title       string     `json:"title"`
 	Notes       string     `json:"notes"`
@@ -98,13 +99,13 @@ type Task struct {
 	CreatedAt   *time.Time `json:"createdAt"`
 }
 
-const taskFields = "id, title, notes, goal_id, to_char(planned_date, 'YYYY-MM-DD'), completed_at, series_id, to_char(series_day, 'YYYY-MM-DD'), color, archived_at, created_at"
+const taskFields = "activity, id, title, notes, goal_id, to_char(planned_date, 'YYYY-MM-DD'), completed_at, series_id, to_char(series_day, 'YYYY-MM-DD'), color, archived_at, created_at"
 
 func (s Planner) Tasks(ctx context.Context, account int64, start, end *time.Time, all bool) ([]Task, error) {
-	rows, err := s.DB.Query(ctx, `SELECT id, title, CASE WHEN assignee_id = $1 THEN notes ELSE '' END, goal_id,
+	rows, err := s.DB.Query(ctx, `SELECT activity, id, title, CASE WHEN assignee_id = $1 THEN notes ELSE '' END, goal_id,
 		CASE WHEN assignee_id = $1 THEN to_char(planned_date, 'YYYY-MM-DD') END,
 		CASE WHEN assignee_id = $1 THEN completed_at END, series_id, to_char(series_day, 'YYYY-MM-DD'), color, archived_at, created_at
-		FROM tasks WHERE deleted_at IS NULL AND ($4 OR archived_at IS NULL) AND (assignee_id = $1 OR
+		FROM tasks WHERE NOT activity AND deleted_at IS NULL AND ($4 OR archived_at IS NULL) AND (assignee_id = $1 OR
 		($4 AND EXISTS (SELECT 1 FROM time_entries e WHERE e.account_id = $1 AND e.task_id = tasks.id)))
 		AND ($4 OR CASE WHEN $2::date IS NULL THEN planned_date IS NULL
 		              ELSE planned_date >= $2 AND planned_date < $3 END)
@@ -116,19 +117,38 @@ func (s Planner) Tasks(ctx context.Context, account int64, start, end *time.Time
 }
 
 type TaskOption struct {
-	ID    int64   `json:"id"`
-	Title string  `json:"title"`
-	Day   *string `json:"day"`
+	ID        int64       `json:"id"`
+	Title     string      `json:"title"`
+	Day       *string     `json:"day"`
+	GoalID    *int64      `json:"goalId"`
+	Activity  bool        `json:"activity"`
+	Open      bool        `json:"open"`
+	Focusable bool        `json:"focusable"`
+	Count     int         `json:"count"`
+	Recent    []time.Time `json:"recent"`
 }
 
-func (s Planner) TaskOptions(ctx context.Context, account int64) ([]TaskOption, error) {
-	rows, err := s.DB.Query(ctx, `
-		SELECT id, title, to_char(planned_date, 'YYYY-MM-DD')
-		FROM tasks WHERE assignee_id = $1 AND deleted_at IS NULL ORDER BY title, id`, account)
+func (s Planner) TaskOptions(ctx context.Context, account int64, day time.Time) ([]TaskOption, error) {
+	rows, err := s.DB.Query(ctx, `SELECT t.id,t.title,to_char(t.planned_date,'YYYY-MM-DD'),t.goal_id,t.activity,
+		t.completed_at IS NULL AND t.archived_at IS NULL,
+		t.completed_at IS NULL AND t.archived_at IS NULL AND (t.activity OR
+			t.planned_date IS NOT NULL AND (t.planned_date=$2 OR t.planned_date<$2 AND t.series_id IS NULL)),
+		CASE WHEN activity THEN (SELECT count(*) FROM time_entries WHERE account_id=$1 AND task_id=t.id) ELSE 0 END,
+		ARRAY(SELECT started_at FROM time_entries WHERE account_id=$1 AND task_id=t.id AND t.activity ORDER BY started_at DESC LIMIT 100)
+		FROM tasks t WHERE t.assignee_id=$1 AND t.deleted_at IS NULL ORDER BY title,id`, account, day)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[TaskOption])
+}
+
+func (s Planner) AssignGoal(ctx context.Context, account, task, goal int64) error {
+	return s.write(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `UPDATE tasks SET goal_id=$3, series_exception=series_id IS NOT NULL
+			WHERE assignee_id=$1 AND id=$2 AND goal_id IS NULL AND completed_at IS NULL AND archived_at IS NULL AND deleted_at IS NULL
+			AND EXISTS(SELECT 1 FROM goals WHERE account_id=$1 AND id=$3 AND NOT shared AND archived_at IS NULL AND deleted_at IS NULL)
+			RETURNING id`, account, task, goal).Scan(&task)
+	})
 }
 
 func (s Planner) GoalTasks(ctx context.Context, account, goal int64) ([]Task, error) {
@@ -144,12 +164,12 @@ func (s Planner) GoalTasks(ctx context.Context, account, goal int64) ([]Task, er
 const nextTaskPosition = "(SELECT COALESCE(max(position), 0) + 1 FROM tasks WHERE assignee_id = $1 AND planned_date IS NOT DISTINCT FROM $5::date AND archived_at IS NULL AND deleted_at IS NULL)"
 
 func insertTask(ctx context.Context, tx pgx.Tx, account int64, task Task, day *time.Time, atTop bool) (int64, error) {
-	err := tx.QueryRow(ctx, `INSERT INTO tasks (account_id, assignee_id, title, notes, goal_id, planned_date, color, position)
-		VALUES ($1, $1, $2, $3, $4, $5, $6, CASE WHEN $7::boolean THEN
+	err := tx.QueryRow(ctx, `INSERT INTO tasks (account_id, assignee_id, title, notes, goal_id, planned_date, color, activity, position)
+		VALUES ($1, $1, $2, $3, $4, $5, $6, $8, CASE WHEN $7::boolean THEN
 			(SELECT COALESCE(min(position), 1) - 1 FROM tasks WHERE assignee_id = $1
 			AND planned_date IS NOT DISTINCT FROM $5::date AND archived_at IS NULL AND deleted_at IS NULL AND completed_at IS NULL)
 			ELSE `+nextTaskPosition+` END) RETURNING id`,
-		account, task.Title, task.Notes, task.GoalID, day, task.Color, atTop).Scan(&task.ID)
+		account, task.Title, task.Notes, task.GoalID, day, task.Color, atTop, task.Activity).Scan(&task.ID)
 	return task.ID, err
 }
 
@@ -159,7 +179,7 @@ func (s Planner) SaveTask(ctx context.Context, account int64, task Task, day *ti
 		var shared bool
 		if task.ID != 0 {
 			if err := tx.QueryRow(ctx, `SELECT goal_id, COALESCE((SELECT shared FROM goals WHERE id = goal_id), false)
-				FROM tasks WHERE assignee_id = $1 AND id = $2 AND deleted_at IS NULL`, account, task.ID).Scan(&previousGoal, &shared); err != nil {
+				FROM tasks WHERE assignee_id = $1 AND id = $2 AND activity=$3 AND deleted_at IS NULL`, account, task.ID, task.Activity).Scan(&previousGoal, &shared); err != nil {
 				return err
 			}
 		}
@@ -194,11 +214,11 @@ func (s Planner) MoveTask(ctx context.Context, account, id int64, day *time.Time
 	return s.write(ctx, func(tx pgx.Tx) error {
 		var completed bool
 		err := tx.QueryRow(ctx, `SELECT completed_at IS NOT NULL
-			FROM tasks WHERE assignee_id = $1 AND id = $2 AND deleted_at IS NULL AND archived_at IS NULL`, account, id).Scan(&completed)
+			FROM tasks WHERE assignee_id = $1 AND id = $2 AND NOT activity AND deleted_at IS NULL AND archived_at IS NULL`, account, id).Scan(&completed)
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT id FROM tasks WHERE assignee_id = $1 AND id <> $2 AND deleted_at IS NULL AND archived_at IS NULL
+		rows, err := tx.Query(ctx, `SELECT id FROM tasks WHERE assignee_id = $1 AND id <> $2 AND NOT activity AND deleted_at IS NULL AND archived_at IS NULL
 			AND planned_date IS NOT DISTINCT FROM $3::date AND (completed_at IS NOT NULL) = $4
 			ORDER BY position, id`, account, id, day, completed)
 		if err != nil {
@@ -236,7 +256,7 @@ func (s Planner) CompleteTask(ctx context.Context, account, id int64, complete b
 	return s.write(ctx, func(tx pgx.Tx) error {
 		result, err := tx.Exec(ctx, `UPDATE tasks SET series_exception = series_id IS NOT NULL, completed_at =
 			CASE WHEN $3 THEN COALESCE(completed_at, now()) ELSE NULL END
-			WHERE assignee_id = $1 AND id = $2 AND deleted_at IS NULL`, account, id, complete)
+			WHERE assignee_id = $1 AND id = $2 AND NOT activity AND deleted_at IS NULL`, account, id, complete)
 		if err != nil {
 			return err
 		}

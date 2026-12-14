@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowReactive, watch } from 'vue'
-import { Bold, Eye, FileText, Heading2, Italic, Link2, List, Palette, Pencil, Quote } from '@lucide/vue'
+import { Columns2, Bold, Eye, FileText, Heading2, Italic, Link2, List, Palette, Pencil, Quote } from '@lucide/vue'
 import IdeaFilesInput from './IdeaFilesInput.vue'
 import IdeaText from './IdeaText.vue'
 import IdeaImageSuggestions from './IdeaImageSuggestions.vue'
@@ -21,6 +21,7 @@ const colors = ref<HTMLDetailsElement>()
 const modeButton = ref<HTMLButtonElement>()
 const livePreview = ref<HTMLElement>()
 const imageToReveal = ref('')
+const split = ref(false)
 const preview = defineModel<boolean>('preview', { default: false })
 const objects = shallowReactive(new Map<File, string>())
 const images = computed<InlineImage[]>(() => [
@@ -176,6 +177,7 @@ defineExpose({
         </details>
         <button v-else type="button" class="icon-button" :aria-label="t('Textfarbe')" disabled><Palette :size="16" /></button>
       </div>
+      <button v-if="!preview" type="button" class="icon-button split-toggle" :aria-pressed="split" :title="t('Live-Vorschau')" :aria-label="t('Live-Vorschau')" @click="split = !split"><Columns2 :size="17" /></button>
       <button ref="modeButton" type="button" class="icon-button idea-mode-toggle" :class="{ 'is-writing': !preview }"
               :aria-label="t(preview ? 'Idee bearbeiten' : 'Leseansicht öffnen')" aria-keyshortcuts="Control+E Meta+E"
               :title="t(preview ? 'Idee bearbeiten' : 'Leseansicht öffnen') + ' · ' + t('Strg / ⌘') + ' E'"
@@ -188,7 +190,7 @@ defineExpose({
                     :aria-label="t('Ideeninhalt')" :placeholder="t('Was willst du dir merken?')"></textarea>
           <IdeaImageSuggestions v-model="body" :field="field" :names="images.map(image => image.name)" :disabled="disabled || preview" />
         </div>
-        <div v-if="!preview && placement?.size" class="idea-live-preview">
+        <div v-if="!preview && split" class="idea-live-preview">
           <span class="idea-live-preview-label" aria-hidden="true">{{ t('Vorschau') }}</span>
           <div ref="livePreview" class="idea-live-preview-scroll" role="region" :aria-label="t('Vorschau')" tabindex="0" @load.capture="revealAttachedImage">
             <IdeaText :text="body" :document="rendered" />

@@ -32,7 +32,7 @@ type IdeaCalendarEntry struct {
 }
 
 func (s Planner) IdeasCreatedOn(ctx context.Context, account int64, day time.Time, offset, limit int, scope int64) ([]IdeaCalendarEntry, error) {
-	rows, err := s.DB.Query(ctx, `SELECT i.id, COALESCE(NULLIF(l.title,''),
+	rows, err := s.DB.Query(ctx, `SELECT i.id, COALESCE(NULLIF(i.title,''),NULLIF(l.title,''),
 			NULLIF(left(split_part(btrim(regexp_replace(i.body,$6,'','g'), E' \r\n\t'),chr(10),1),160),''),
 			(SELECT f.name FROM idea_files f WHERE f.idea_id=i.id ORDER BY f.id LIMIT 1),''),
 		i.created_at, NOT `+activeIdea+`

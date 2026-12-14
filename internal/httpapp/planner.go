@@ -31,6 +31,10 @@ type planRequest struct {
 
 func (a *App) registerPlanner(mux *http.ServeMux) {
 	for pattern, handler := range map[string]func(planRequest){
+		"POST /api/v1/tasks/assign":      assignGoal,
+		"GET /api/v1/activities/history": activityHistory,
+		"GET /api/v1/log/settings":       mergeSettings, "POST /api/v1/log/settings": mergeSettings,
+		"POST /api/v1/log/remove": removeEntry, "POST /api/v1/log/note": entryNote,
 		"GET /api/v1/plan": planRead, "GET /api/v1/plan/activity": planActivity, "GET /api/v1/tasks": taskList,
 		"GET /api/v1/inbox": inboxRead, "GET /api/v1/tasks/options": taskOptions,
 		"POST /api/v1/tasks": taskSave, "POST /api/v1/tasks/move": taskMove, "POST /api/v1/tasks/complete": taskComplete,
@@ -39,6 +43,7 @@ func (a *App) registerPlanner(mux *http.ServeMux) {
 		"POST /api/v1/tasks/notes": taskNotes,
 		"GET /api/v1/goals":        goalsRead, "POST /api/v1/goals": goalSave, "GET /api/v1/goals/tasks": goalTasksRead,
 		"POST /api/v1/goals/delete": goalDelete, "GET /api/v1/history": historyRead,
+		"GET /api/v1/ideas/files": manageFiles, "POST /api/v1/ideas/files": manageFiles,
 		"GET /api/v1/ideas": ideasRead, "POST /api/v1/ideas": ideaSave,
 		"GET /api/v1/ideas/collections": ideaCollectionsRead, "POST /api/v1/ideas/collections": ideaCollectionsWrite,
 		"POST /api/v1/ideas/collection":         ideaMove,
@@ -97,6 +102,8 @@ func (p planRequest) answer(data any, err error) {
 		writeError(p.w, http.StatusNotFound, "Dieser Eintrag wurde nicht gefunden.")
 	case errors.Is(err, store.ErrUnavailableGoal):
 		writeError(p.w, http.StatusBadRequest, "Dieses Ziel kann der Aufgabe nicht zugeordnet werden.")
+	case errors.Is(err, store.ErrMerge):
+		writeJSON(p.w, http.StatusOK, map[string]bool{"needsMerge": true})
 	case errors.Is(err, store.ErrOverlap):
 		writeError(p.w, http.StatusConflict, "Diese Zeit überschneidet sich mit einer Buchung oder einem laufenden Timer.")
 	case errors.Is(err, store.ErrConflict):
@@ -202,7 +209,7 @@ func inboxRead(p planRequest) {
 }
 
 func taskOptions(p planRequest) {
-	tasks, err := p.store.TaskOptions(p.r.Context(), p.account)
+	tasks, err := p.store.TaskOptions(p.r.Context(), p.account, p.today)
 	p.answer(tasks, err)
 }
 
@@ -220,7 +227,7 @@ func taskSave(p planRequest) {
 		p.invalid("Eine Aufgabe braucht einen Titel mit höchstens 240 Zeichen und Notizen mit höchstens 4.096 Bytes.")
 		return
 	}
-	if !validTaskColor(task.Color) || input.Placement != "" && input.Placement != "top" && input.Placement != "bottom" {
+	if task.Activity && task.Day != nil || !validTaskColor(task.Color) || input.Placement != "" && input.Placement != "top" && input.Placement != "bottom" {
 		p.invalid("Prüfe Farbe und Einfügeposition.")
 		return
 	}
@@ -338,10 +345,15 @@ func focusStatus(p planRequest) {
 
 func focusStart(p planRequest) {
 	var input struct {
-		TaskID int64 `json:"taskId"`
+		Previous int64  `json:"previous"`
+		Note     string `json:"note"`
+		TaskID   int64  `json:"taskId"`
 	}
-	if decode(p.w, p.r, &input) {
-		err := p.store.StartTimer(p.r.Context(), p.account, input.TaskID, p.today)
+	if decodeLimit(p.w, p.r, &input, 400<<10) {
+		if !validBookingNote(p, input.Note) {
+			return
+		}
+		err := p.store.StartTimer(p.r.Context(), p.account, input.TaskID, p.today, input.Previous, input.Note)
 		if err != nil {
 			p.answer(nil, err)
 			return
@@ -448,21 +460,26 @@ func bookingTime(raw string, zone *time.Location) (time.Time, bool) {
 
 func logSave(p planRequest) {
 	var input struct {
+		Note   string `json:"note"`
+		Merge  bool   `json:"merge"`
 		ID     int64  `json:"id"`
 		TaskID int64  `json:"taskId"`
 		Start  string `json:"start"`
 		End    string `json:"end"`
 	}
-	if !decode(p.w, p.r, &input) {
+	if !decodeLimit(p.w, p.r, &input, 400<<10) {
 		return
 	}
 	start, startOK := bookingTime(input.Start, p.zone)
 	end, endOK := bookingTime(input.End, p.zone)
-	if !startOK || !endOK || !start.Before(end) || end.After(time.Now()) {
-		p.invalid("Wähle einen gültigen Zeitraum in der Vergangenheit. Das Ende muss nach dem Start liegen.")
+	if !startOK || !endOK || !start.Before(end) || start.After(time.Now()) {
+		p.invalid("Der Start darf nicht in der Zukunft liegen. Das Ende muss nach dem Start liegen.")
 		return
 	}
-	p.answer(nil, p.store.SaveEntry(p.r.Context(), p.account, store.Entry{ID: input.ID, TaskID: input.TaskID, Start: start, End: end}))
+	if !validBookingNote(p, input.Note) {
+		return
+	}
+	p.answer(nil, p.store.SaveEntry(p.r.Context(), p.account, store.Entry{ID: input.ID, TaskID: input.TaskID, Start: start, End: end, Note: input.Note}, input.Merge))
 }
 
 func reviewRead(p planRequest) {
@@ -483,13 +500,39 @@ func reviewRead(p planRequest) {
 	}
 	entries, err := p.store.Entries(p.r.Context(), p.account, week, week.AddDate(0, 0, 7))
 	p.answer(struct {
-		Week  string            `json:"week"`
-		Trend []store.TrendWeek `json:"trend"`
-		Days  []calendarDay     `json:"days"`
-		Today string            `json:"today"`
+		Activities []activityTime    `json:"activities"`
+		Week       string            `json:"week"`
+		Trend      []store.TrendWeek `json:"trend"`
+		Days       []calendarDay     `json:"days"`
+		Today      string            `json:"today"`
 		store.Review
-	}{Week: week.Format(dateFormat), Trend: trend, Days: calendarDays(week, 7, entries),
+	}{Activities: activityTotals(entries), Week: week.Format(dateFormat), Trend: trend, Days: calendarDays(week, 7, entries),
 		Today: p.today.Format(dateFormat), Review: review}, err)
+}
+
+type activityTime struct {
+	ID      int64  `json:"id"`
+	Title   string `json:"title"`
+	Seconds int64  `json:"seconds"`
+}
+
+// Entries already carry only the seconds inside the requested week.
+func activityTotals(entries []store.Entry) []activityTime {
+	totals := []activityTime{}
+	index := make(map[int64]int)
+	for _, entry := range entries {
+		if !entry.Activity {
+			continue
+		}
+		i, ok := index[entry.TaskID]
+		if !ok {
+			i = len(totals)
+			index[entry.TaskID] = i
+			totals = append(totals, activityTime{ID: entry.TaskID, Title: entry.TaskTitle})
+		}
+		totals[i].Seconds += entry.Seconds
+	}
+	return totals
 }
 
 type calendarDay struct {

@@ -83,15 +83,15 @@ export function newCapture(owner: string, kind: CaptureKind, body: string, sourc
 }
 
 async function deliver(entry: PendingCapture) {
-  const { key, owner, kind, body, source, collectionId } = entry
+  const { key, owner, kind, title, body, source, collectionId } = entry
   let destination = collectionId
   try {
-    await api('/capture', { key, owner, kind, body, source, collectionId })
+    await api('/capture', { key, owner, kind, title, body, source, collectionId })
   } catch (error) {
     if (error instanceof ApiError && error.status === 401 && captureOwner.value === owner) setSession(null)
     // A collection may have been deleted while a capture was waiting to sync.
     if (!(error instanceof ApiError && error.status === 404 && collectionId)) throw error
-    await api('/capture', { key, owner, kind, body, source })
+    await api('/capture', { key, owner, kind, title, body, source })
     destination = undefined
   }
   const delivery = { key, owner, kind, collectionId: destination }

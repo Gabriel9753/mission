@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ModuleHeading from '../../shared/ui/ModuleHeading.vue'
 import { t } from '../../shared/i18n/language'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -85,7 +86,7 @@ function archiveDate(at: string) {
   <div class="capture-page archive-library">
     <div class="archive-content">
       <div class="page-heading product-heading">
-        <h1>{{ t('Archiv') }}</h1>
+        <ModuleHeading>{{ t('Archiv') }}</ModuleHeading>
         <RouterLink class="button secondary action-button" :to="{ name: 'ideas' }"><Lightbulb :size="16" /> {{ t('Ideen') }}</RouterLink>
       </div>
       <div class="panel history-toolbar">

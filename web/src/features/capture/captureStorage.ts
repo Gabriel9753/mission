@@ -3,6 +3,7 @@ export type CaptureKind = 'idea' | 'task'
 export interface PendingCapture {
   key: string
   owner: string
+  title?: string
   kind: CaptureKind
   body: string
   source: string

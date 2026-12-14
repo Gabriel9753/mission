@@ -74,7 +74,7 @@ func (s Planner) SaveSeries(ctx context.Context, account int64, task Task, rule 
 		var oldSeries *int64
 		var pivot *time.Time
 		if task.ID != 0 {
-			if err := tx.QueryRow(ctx, `SELECT series_id, series_day FROM tasks WHERE id = $1 AND assignee_id = $2 AND deleted_at IS NULL AND archived_at IS NULL
+			if err := tx.QueryRow(ctx, `SELECT series_id, series_day FROM tasks WHERE id = $1 AND assignee_id = $2 AND NOT activity AND deleted_at IS NULL AND archived_at IS NULL
 				AND NOT EXISTS (SELECT 1 FROM goals WHERE id = tasks.goal_id AND shared)`,
 				task.ID, account).Scan(&oldSeries, &pivot); err != nil {
 				return err

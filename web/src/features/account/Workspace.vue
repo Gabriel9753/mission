@@ -3,7 +3,7 @@ import OptionMenu from '../../shared/ui/OptionMenu.vue'
 import { t } from '../../shared/i18n/language'
 import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Camera, Check, CircleCheck, Coffee, Database, FolderInput, LockKeyhole, Mail, Monitor, Moon, Settings2, ShieldCheck, Sparkles, Sun, UserRound } from '@lucide/vue'
+import { Paperclip, Camera, Check, CircleCheck, Coffee, Database, FolderInput, LockKeyhole, Mail, Monitor, Moon, Settings2, ShieldCheck, Sparkles, Sun, UserRound } from '@lucide/vue'
 import { account, api, type Account } from '../../app/session'
 import { useAction } from '../../shared/planner'
 import { focusModulePreferences } from '../../shared/focusModules'
@@ -12,6 +12,7 @@ import AccountData from './AccountData.vue'
 import AISettings from './AISettings.vue'
 import AccountAvatar from './AccountAvatar.vue'
 import PasswordField from './PasswordField.vue'
+import FileManager from './FileManager.vue'
 import FocusModuleSettings from './FocusModuleSettings.vue'
 const AdminAccounts = defineAsyncComponent(() => import('./AdminAccounts.vue'))
 
@@ -22,6 +23,7 @@ const tabs = [
   { key: 'security', label: 'Sicherheit', icon: LockKeyhole },
   { key: 'settings', label: 'Einstellungen', icon: Settings2 },
   { key: 'ai', label: 'KI und Suche', icon: Sparkles },
+  { key: 'files', label: 'Dateien', icon: Paperclip },
   { key: 'data', label: 'Daten', icon: Database },
   { key: 'admin', label: 'Verwaltung', icon: ShieldCheck },
 ] as const
@@ -48,6 +50,8 @@ const theme = ref(account.value?.theme ?? 'dark')
 const language = ref(account.value?.language ?? 'de')
 const palette = ref(account.value?.palette ?? 'mint')
 const font = ref(account.value?.font ?? 'inter')
+const mergeMinutes = ref<number>()
+const savedMinutes = ref<number>()
 const tree = ref(account.value?.focusTree ?? true)
 const focusModules = ref(focusModulePreferences(account.value?.focusModules))
 const confirmIdeaDelete = ref(account.value?.skipIdeaDeleteConfirm !== true)
@@ -90,7 +94,7 @@ const settingsChanged = computed(() => {
   const current = account.value
   return current && (current.theme !== theme.value || current.palette !== palette.value || current.font !== font.value ||
     current.language !== language.value || current.timezone !== timezone.value || current.focusTree !== tree.value ||
-    focusModulesChanged.value || ideaConfirmationChanged.value || shareCollectionChanged.value)
+    mergeMinutes.value !== savedMinutes.value || focusModulesChanged.value || ideaConfirmationChanged.value || shareCollectionChanged.value)
 })
 
 function action(work: () => Promise<unknown>, success: string) {
@@ -130,6 +134,11 @@ watch(() => tab.value === 'settings' ? account.value?.captureKey : undefined, (o
   if (!owner) return
   const request = new AbortController()
   cleanup(() => request.abort())
+  if (savedMinutes.value === undefined) {
+    void api<{ minutes: number }>('/log/settings', undefined, request.signal).then(result => {
+      mergeMinutes.value = savedMinutes.value = result.minutes
+    }).catch(cause => { if (!request.signal.aborted) error.value = cause.message })
+  }
   void refreshShareCollections(owner, request.signal)
 }, { immediate: true })
 function saveProfile() {
@@ -141,6 +150,11 @@ function saveProfile() {
 }
 function savePreferences() {
   action(async () => {
+    if (mergeMinutes.value !== savedMinutes.value) {
+      const minutes = mergeMinutes.value
+      await api('/log/settings', { minutes })
+      savedMinutes.value = minutes
+    }
     account.value = await api<Account>('/preferences', {
       timezone: timezone.value, theme: theme.value, language: language.value, palette: palette.value,
       font: font.value, focusTree: tree.value, focusModules: focusModulesChanged.value ? focusModules.value : undefined,
@@ -285,9 +299,14 @@ onMounted(async () => {
         </div>
       </div>
       <div class="account-section-title preference-divider"><h2>{{ t('Fokus') }}</h2></div>
+      <label v-if="savedMinutes !== undefined" class="field">{{ t('Pausen bis zu dieser Minutenzahl mitbuchen') }}
+        <input v-model.number="mergeMinutes" type="number" min="0" max="1440" step="1" required :disabled="busy">
+        <small class="muted">{{ t('Nur bei direkt aufeinanderfolgenden Timern derselben Aufgabe oder Aktivität. 0 schaltet das Zusammenführen aus.') }}</small>
+      </label>
       <FocusModuleSettings v-model="focusModules" :busy="busy" />
       <label class="inline-field"><input v-model="tree" type="checkbox"> {{ t('Baum für das Wochenpensum im Fokus anzeigen') }}</label>
       <div class="account-section-title preference-divider"><h2>{{ t('Ideen') }}</h2></div>
+      <RouterLink class="button secondary action-button" :to="{ name: 'account', query: { tab: 'files' } }"><Paperclip :size="16" />{{ t('Anhänge verwalten') }}</RouterLink>
       <div class="field share-preference">
         <span>{{ t('Standard-Collection fürs Teilen') }}</span>
         <OptionMenu v-model="shareCollection" :label="t('Standard-Collection fürs Teilen')" :options="shareOptions"
@@ -304,6 +323,7 @@ onMounted(async () => {
 
     <p v-if="error" class="notice" role="alert">{{ t(error) }}</p>
     <p v-if="message" class="account-verified" role="status"><CircleCheck :size="17" /> {{ t(message) }}</p>
+    <FileManager v-if="tab === 'files'" />
     <AccountData v-if="tab === 'data'" />
     <AISettings v-if="tab === 'ai'" />
     <AdminAccounts v-if="tab === 'admin' && account.admin" />

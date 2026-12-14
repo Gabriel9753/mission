@@ -1,6 +1,6 @@
 # Mission
 
-Mission ist ein selbst gehosteter Tagesplaner mit Aufgaben, Zielen, Ideen und Fokus-Zeiterfassung. Die Web-App läuft mit Go und Vue. PostgreSQL speichert Konten, Arbeitsdaten und Anhänge.
+Mission ist ein selbst gehosteter Tagesplaner mit Aufgaben, Aktivitäten, Zielen, Ideen und Fokus-Zeiterfassung. Die Web-App läuft mit Go und Vue. PostgreSQL speichert Konten, Arbeitsdaten und Anhänge.
 
 ## Docker-Start
 
@@ -106,13 +106,17 @@ docker compose up -d --build --wait
 | --- | --- |
 | **Heute und Wochenplan** | Aufgaben erfassen, verschieben und Zielen zuordnen. Überfällige Einzelaufgaben bleiben in Heute sichtbar. Wiederkehrende Aufgaben und verschobene Serientermine lassen sich separat bearbeiten. |
 | **Inbox** | Aufgaben ohne Termin sammeln und auf einen der nächsten Tage ziehen. |
-| **Fokus** | Mit `F` den Modus öffnen oder verlassen, mit `Leertaste` den Timer steuern. Unter **Konto → Einstellungen → Fokus** kannst du Module ein- oder ausblenden und ihre Reihenfolge ändern. Pomodoro startet mit 25 Minuten Arbeit und 5 Minuten Pause. Das Reset-Symbol setzt die aktuelle Phase auf ihre ursprüngliche Dauer zurück und erhält die erfasste Aufgabenzeit. |
-| **Kalender und Rückblick** | Zeiten ansehen, nachtragen und korrigieren. Im Wochenrückblick Zielstunden vergleichen und eine Reflexion festhalten. |
+| **Aktivitäten** | Mit `G T` wiederkehrende Tätigkeiten öffnen und direkt Zeit buchen. Die Liste bevorzugt wiederkehrende Termine zur gleichen Wochenzeit, danach zuletzt verwendete und häufige Aktivitäten. Ein Klick auf eine Aktivität zeigt ihre Buchungen und Notizen. |
+| **Ziele** | Ziehe Aufgaben ohne Ziel auf ein persönliches Ziel oder wähle sie im geöffneten Ziel aus. Aktivitäten lassen sich beim Anlegen und Bearbeiten einem persönlichen Ziel zuordnen. |
+| **Fokus** | Mit `F` öffnen oder beim Verlassen pausieren. Die `Leertaste` steuert den Timer. Mit `B` wechselst du zu Heute und lässt den Timer weiterlaufen. Über das Suchfeld wechselst du direkt zwischen Aufgaben und Aktivitäten. Unter **Konto → Einstellungen → Fokus** kannst du Module ein- oder ausblenden und ihre Reihenfolge ändern. Pomodoro startet mit 25 Minuten Arbeit und 5 Minuten Pause. Das Reset-Symbol setzt die aktuelle Phase auf ihre ursprüngliche Dauer zurück und erhält die erfasste Aufgabenzeit. |
+| **Kalender und Rückblick** | Zeiten nachtragen, korrigieren und löschen. Eine gelöschte Buchung kannst du 12 Sekunden lang wiederherstellen. Mit **Endzeit festlegen** wandelst du einen laufenden Timer in eine feste Buchung um. Der gebuchte Zeitraum zählt sofort und bleibt für andere Timer gesperrt. Im Wochenrückblick Zielstunden vergleichen und eine Reflexion festhalten. |
 | **Ideen und Archiv** | Text, Links, Bilder, GIFs und PDFs erfassen. Ideen können angepinnt, kommentiert und in Aufgaben umgewandelt werden. Nach 14 Tagen wandern sie automatisch ins durchsuchbare Archiv. |
 
-`?` öffnet die Kürzelübersicht, `Strg/⌘ K` die Befehlspalette und `Umschalt N` die Schnellerfassung. Die installierte Web-App kann kurze Ideen und Inbox-Aufgaben offline vormerken und bei der nächsten Verbindung übertragen.
+Unter **Konto → Einstellungen → Fokus** kannst du festlegen, wie lange eine Pause zum selben Zeitblock zählt. Standardmäßig sind es fünf Minuten. Bei `0` bleibt jede Unterbrechung sichtbar. Eine andere Buchung dazwischen trennt die Blöcke immer.
 
-Der [Mission Clipper](extension/README.md) speichert Artikel und Videos aus Chrome, Vivaldi oder Edge in Ideen. Im Editor kannst du Bilder per Drag-and-drop einfügen und mit `[[bild.png]]` im Text platzieren. `Strg/⌘ E` wechselt zwischen Schreiben und Lesen.
+`?` öffnet die Kürzelübersicht, `Strg/⌘ K` die Befehlspalette und `Umschalt N` die Schnellerfassung. Mit `/` öffnest du die Suche. In der Befehlspalette sucht `Strg/⌘ Enter` direkt nach deinem Text. Dort kannst du auch eine Aktivität anlegen, Zeit nachtragen oder Anhänge verwalten. Die installierte Web-App kann kurze Ideen und Inbox-Aufgaben offline vormerken und bei der nächsten Verbindung übertragen.
+
+Der [Mission Clipper](extension/README.md) speichert Artikel und Videos aus Chrome, Vivaldi oder Edge in Ideen. Im Editor kannst du Bilder per Drag-and-drop einfügen und mit `[[bild.png]]` im Text platzieren. `Strg/⌘ E` wechselt zwischen Schreiben und Lesen. Mit `Strg/⌘ S` speicherst du eine Idee sofort. Im Editor kannst du die Live-Vorschau zuschalten und im Vollbild schreiben. Unter **Konto → Dateien** kannst du Anhänge suchen, öffnen, herunterladen, umbenennen und löschen.
 
 Unter **Konto → KI und Suche** stellst du Modelle für Zusammenfassungen und Embeddings getrennt ein. Verfügbar sind Google AI Studio, OpenAI, OpenRouter und ein eigener Ollama-Server. Embeddings übertragen die zu indexierenden Inhalte sowie Suchanfragen an das jeweils gewählte Modell. YouTube-Zusammenfassungen verwenden ein videofähiges Gemini-Modell.
 

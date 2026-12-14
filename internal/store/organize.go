@@ -40,7 +40,7 @@ func (s Planner) ArchiveTask(ctx context.Context, account, id int64, archived bo
 		result, err := tx.Exec(ctx, `UPDATE tasks
 			SET archived_at = CASE WHEN $3 THEN COALESCE(archived_at, now()) ELSE NULL END,
 			series_exception = series_exception OR series_id IS NOT NULL
-			WHERE id = $1 AND assignee_id = $2 AND deleted_at IS NULL`, id, account, archived)
+			WHERE id = $1 AND assignee_id = $2 AND NOT activity AND deleted_at IS NULL`, id, account, archived)
 		if err != nil {
 			return err
 		}
@@ -74,7 +74,7 @@ type TaskSuggestion struct {
 
 func (s Planner) TaskSuggestions(ctx context.Context, account int64) ([]TaskSuggestion, error) {
 	rows, err := s.DB.Query(ctx, `SELECT (array_agg(title ORDER BY id DESC))[1], count(*)::int
-		FROM tasks WHERE assignee_id = $1 AND deleted_at IS NULL
+		FROM tasks WHERE assignee_id = $1 AND NOT activity AND deleted_at IS NULL
 		GROUP BY lower(title) ORDER BY count(*) DESC, max(id) DESC LIMIT 4000`, account)
 	if err != nil {
 		return nil, err

@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import ModuleHeading from '../../../shared/ui/ModuleHeading.vue'
 import { t } from '../../../shared/i18n/language'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, RouterLink, useRoute, useRouter } from 'vue-router'
-import { Archive, ArchiveRestore, ArrowDownWideNarrow, ArrowRight, CalendarDays, CalendarPlus, Check, Circle, Ellipsis, Filter, Folder, FolderInput, Inbox, Layers, Lightbulb, List, MessageSquarePlus, Pencil, Pin, Search, Trash2, Users } from '@lucide/vue'
+import { Archive, ArchiveRestore, ArrowDownWideNarrow, ArrowRight, CalendarDays, CalendarPlus, Check, Circle, Ellipsis, Filter, Folder, FolderPlus, FolderInput, Inbox, Layers, Lightbulb, List, MessageSquarePlus, Pencil, Pin, Search, Trash2, Users } from '@lucide/vue'
 import { account, api, ApiError, usePageRead } from '../../../app/session'
 import { orderBy, useAction, wallTime } from '../../../shared/planner'
 import IdeaStamps from './IdeaStamps.vue'
@@ -31,10 +32,21 @@ const { busy, error, run } = useAction()
 const ideas = ref<Idea[]>()
 const collections = ref<IdeaCollection[]>()
 const sharing = ref<IdeaCollection>()
+const newCollection = ref<string>()
+function createCollection() {
+  const title = newCollection.value?.trim()
+  if (!title) return
+  void run(async () => {
+    const { id } = await api<{ id: number }>('/ideas/collections', { action: 'save', title })
+    newCollection.value = undefined
+    await loadCollections()
+    chooseScope(String(id))
+  })
+}
 const collectionError = ref('')
 const scope = computed(() => {
   const value = route.query.collection
-  return typeof value === 'string' && (value === 'all' || value === 'overview' || /^[1-9]\d{0,14}$/.test(value)) ? value : 'inbox'
+  return typeof value === 'string' && (value === 'all' || value === 'inbox' || value === 'overview' || /^[1-9]\d{0,14}$/.test(value)) ? value : 'all'
 })
 const overview = computed(() => scope.value === 'overview')
 const inArchive = computed(() => route.query.archiv === '1')
@@ -102,7 +114,7 @@ const filtered = computed(() => {
     if (kind.value === 'pdf' && !idea.files?.some(file => file.mime === 'application/pdf')) return false
     if (!term) return true
     return idea.summary?.toLowerCase().includes(term) || idea.notes?.some(note => note.body.toLowerCase().includes(term)) ||
-      (hits ? hits.has(idea.id) : [idea.body, ...links.flatMap(link => [link.title, link.description, link.summary]),
+      (hits ? hits.has(idea.id) : [idea.title, idea.body, ...links.flatMap(link => [link.title, link.description, link.summary]),
         ...(idea.files ?? []).map(file => file.name + ' ' + file.summary)]
       .some(value => value?.toLowerCase().includes(term))
       )
@@ -115,7 +127,7 @@ const filtered = computed(() => {
       return Date.parse(b.updatedAt || b.createdAt) - Date.parse(a.updatedAt || a.createdAt) ||
         Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id - a.id
     }
-    return orderBy(sort.value, { title: a.link?.title || a.body, createdAt: a.createdAt }, { title: b.link?.title || b.body, createdAt: b.createdAt })
+    return orderBy(sort.value, { title: a.title || a.link?.title || a.body, createdAt: a.createdAt }, { title: b.title || b.link?.title || b.body, createdAt: b.createdAt })
   })
 })
 const doneCount = computed(() => ideas.value?.filter(idea => idea.completed && !idea.pinned).length ?? 0)
@@ -141,7 +153,7 @@ async function loadCollections() {
 
 function chooseScope(value?: string) {
   if (!value || value === scope.value && !inArchive.value) return
-  void router.push({ name: 'ideas', query: { collection: value === 'inbox' ? undefined : value } })
+  void router.push({ name: 'ideas', query: { collection: value === 'all' ? undefined : value } })
 }
 
 function toggleArchive() {
@@ -462,7 +474,7 @@ onUnmounted(() => {
   <div class="capture-page idea-library">
     <div class="page-heading product-heading idea-heading collection-heading">
       <div class="collection-heading-copy">
-        <h1>{{ overview ? t('Collections') : activeCollection?.title ?? t('Ideen') }}</h1>
+        <ModuleHeading>{{ overview ? t('Collections') : activeCollection?.title ?? t('Ideen') }}</ModuleHeading>
         <p v-if="activeCollection?.description">{{ activeCollection.description }}</p>
         <p v-if="activeCollection && !activeCollection.owner" class="collection-archived-label"><Users :size="13" />{{ t('Geteilt von') }} {{ activeCollection.ownerName }} ·
           {{ t(activeCollection.canAdd && activeCollection.canEdit ? 'Lesen, hinzufügen und bearbeiten' : activeCollection.canEdit ? 'Lesen und bearbeiten' : activeCollection.canAdd ? 'Lesen und hinzufügen' : 'Nur lesen') }}
@@ -470,10 +482,11 @@ onUnmounted(() => {
         <p v-if="activeCollection?.archived" class="collection-archived-label"><Archive :size="13" />{{ t('Archivierte Collection') }}</p>
       </div>
       <div class="actions">
+        <button v-if="!overview" type="button" class="secondary action-button" @click="newCollection = ''; error = ''"><FolderPlus :size="16" />{{ t('Neue Collection') }}</button>
         <OptionMenu v-if="!overview && !missingCollection" :model-value="scope" :label="t('Ideenansicht wechseln')"
                     :options="scopeOptions" :icon="scopeIcon" :searchable="scopeOptions.length > 9" @update:model-value="chooseScope" />
-        <button type="button" class="secondary action-button" :aria-pressed="overview" @click="chooseScope(overview ? 'inbox' : 'overview')">
-          <Inbox v-if="overview" :size="16" /><Folder v-else :size="16" />{{ t(overview ? 'Ideen-Inbox' : 'Collections') }}
+        <button type="button" class="secondary action-button" :aria-pressed="overview" @click="chooseScope(overview ? 'all' : 'overview')">
+          <Inbox v-if="overview" :size="16" /><Folder v-else :size="16" />{{ t(overview ? 'Alle Ideen' : 'Collections') }}
         </button>
         <button v-if="activeCollection?.owner" type="button" class="secondary action-button" @click="sharing = activeCollection">
           <Users :size="16" />{{ t('Freigeben') }}
@@ -489,6 +502,9 @@ onUnmounted(() => {
     <p v-if="collectionError" class="notice collection-state" role="alert">{{ t(collectionError) }}
       <button type="button" class="secondary compact" @click="loadCollections">{{ t('Erneut versuchen') }}</button>
     </p>
+    <EditorDialog v-if="newCollection !== undefined" :title="t('Neue Collection')" :submit-label="t('Collection erstellen')" :disabled="!newCollection.trim()" :busy="busy" :error="error" @submit="createCollection" @close="newCollection = undefined">
+      <input v-model="newCollection" autofocus required maxlength="120" :placeholder="t('Name der Collection')" :aria-label="t('Name der Collection')">
+    </EditorDialog>
     <IdeaCollections v-if="overview" :collections="collections" @changed="loadCollections" @share="sharing = $event" />
     <CollectionSharing v-if="sharing" :key="sharing.id" :collection="sharing" @close="sharing = undefined" @changed="loadCollections" />
     <EmptyState v-else-if="missingCollection" :icon="Folder" :title="t('Diese Collection ist nicht verfügbar.')">
@@ -498,7 +514,7 @@ onUnmounted(() => {
                   @saved="ideaCaptured" @edit="captureDelivery = undefined; status = ''" />
     <CaptureStatus v-if="!overview && !missingCollection" />
     <IdeaDetail v-if="selected" :key="selected" ref="detail" :idea="viewed"
-                :problem="viewProblem || (removing ? '' : error)" :busy="busy" :start-editing="route.query.bearbeiten === '1'" :confirming-delete="removing?.id === selected"
+                :problem="viewProblem || (removing ? '' : error)" :busy="busy" :confirming-delete="removing?.id === selected"
                 @close="closeView" @saved="detailSaved" @changed="noteChanged" @delete="askDelete">
       <template v-if="viewed?.canMove" #collection>
         <OptionMenu class="idea-detail-collection" :model-value="String(viewed.collectionId ?? 'inbox')" :options="moveOptions(viewed)" :icon="FolderInput"
@@ -527,7 +543,7 @@ onUnmounted(() => {
     <ul v-if="filtered.length" class="capture-list idea-list" :aria-busy="searching">
       <li v-for="idea in filtered" :key="idea.id" class="idea-with-margin">
       <article :id="'idea-card-' + idea.id" class="panel capture-item idea-item creation-row" :class="{ 'checked-idea': idea.completed, 'pinned-idea': idea.pinned }"
-               tabindex="0" aria-keyshortcuts="Enter" :aria-label="t('Idee öffnen') + ' · ' + (idea.link?.title || idea.body || idea.files?.[0]?.name || t('Idee')).split('\n')[0]?.slice(0, 100)"
+               tabindex="0" aria-keyshortcuts="Enter" :aria-label="t('Idee öffnen') + ' · ' + (idea.title || idea.link?.title || idea.body || idea.files?.[0]?.name || t('Idee')).split('\n')[0]?.slice(0, 100)"
                @click="clickCard($event, idea)" @keydown.enter.self.prevent="openIdea(idea.id)" @keydown.esc="closeActions(idea.id)">
         <button v-if="idea.canEdit" class="icon-button capture-check" :aria-label="idea.completed ? t('Idee wieder öffnen') : t('Idee abhaken')" :disabled="busy" @click="change(idea, 'check', !idea.completed)">
           <Check v-if="idea.completed" :size="18" /><Circle v-else :size="18" />

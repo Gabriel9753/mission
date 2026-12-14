@@ -26,7 +26,7 @@ func (s Planner) PlanningActivity(ctx context.Context, account int64, week time.
 		GROUP BY 1, event.idea_id, event.goal_id
 	), items AS (
 		SELECT d.day, 'idea' AS kind, i.id,
-			COALESCE(NULLIF(l.title,''),NULLIF(left(split_part(btrim(regexp_replace(i.body,$5,'','g'), E' \r\n\t'),chr(10),1),160),''),
+			COALESCE(NULLIF(i.title,''),NULLIF(l.title,''),NULLIF(left(split_part(btrim(regexp_replace(i.body,$5,'','g'), E' \r\n\t'),chr(10),1),160),''),
 				(SELECT f.name FROM idea_files f WHERE f.idea_id=i.id ORDER BY f.id LIMIT 1),'') AS title, d.created, d.latest
 		FROM daily d JOIN ideas i ON i.id=d.idea_id
 		LEFT JOIN LATERAL (SELECT title FROM idea_links WHERE idea_id=i.id ORDER BY position,id LIMIT 1) l ON true

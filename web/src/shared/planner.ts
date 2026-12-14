@@ -16,6 +16,7 @@ export type Goal = {
 }
 
 export type Task = {
+  activity?: boolean
   id: number
   title: string
   notes: string
@@ -40,7 +41,7 @@ export type PomodoroSound = 'soft' | 'bell' | 'wood' | 'glass' | 'chord' | 'off'
 export type PomodoroSettings = { workMinutes: number; breakMinutes: number; sound: PomodoroSound }
 export type PomodoroPhase = { id: number; kind: 'work' | 'break'; targetSeconds: number; elapsedMs: number; runningSince: string | null }
 export type PomodoroState = PomodoroSettings & { enabled: boolean; phase: PomodoroPhase | null }
-export type FocusState = { task: Task | null; goalTitle: string | null; goalColor: string | null; entryId: number | null; startedAt: string | null; trackedSeconds: number; now: string; goalTarget: number; goalSeconds: number; goalRunning: boolean; weekEndsAt: string; pomodoro: PomodoroState | null }
+export type FocusState = { entryNote: string; task: Task | null; goalTitle: string | null; goalColor: string | null; entryId: number | null; startedAt: string | null; trackedSeconds: number; now: string; goalTarget: number; goalSeconds: number; goalRunning: boolean; weekEndsAt: string; pomodoro: PomodoroState | null }
 
 export function focusSeconds(state: FocusState, elapsed: number) {
   const active = state.startedAt ? Math.max(0, (Date.parse(state.now) - Date.parse(state.startedAt)) / 1000 + elapsed) : 0
@@ -54,13 +55,14 @@ export function timerLabel(seconds: number) {
 }
 export type TimerStatus = { taskId: number | null; entryId: number | null; startedAt?: string | null }
 
+export const tabTimer = ref('')
 export const firstTodayGoalTask = ref<number>()
 
 export function todayFocusRoute() {
   return { name: 'focus', query: firstTodayGoalTask.value ? { aufgabe: String(firstTodayGoalTask.value) } : {} }
 }
 
-export type Entry = { id: number; taskId: number; taskTitle: string; goalTitle: string | null; goalColor: string | null; start: string; end: string; seconds: number }
+export type Entry = { activity: boolean; note: string; id: number; taskId: number; taskTitle: string; goalTitle: string | null; goalColor: string | null; start: string; end: string; seconds: number }
 export type CalendarDay = { date: string; start: string; end: string; goalSeconds: number; otherSeconds: number }
 export type TimeWindow = { day: string; start: string; entries: Entry[]; running: Entry | null; days: CalendarDay[]; now: string; weekGoalSeconds?: number | null }
 

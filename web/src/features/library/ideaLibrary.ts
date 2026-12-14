@@ -19,7 +19,7 @@ export interface IdeaLink extends SourceState {
   thumbnail: boolean
   thumbnailPending: boolean
 }
-export interface IdeaFile extends SourceState { id: number; name: string; mime: string; size: number; inlineKey?: string }
+export interface IdeaFile extends SourceState { excerpt?: string; id: number; name: string; mime: string; size: number; inlineKey?: string }
 export interface IdeaNote { id: number; body: string; createdAt: string }
 export interface IdeaCollection {
   id: number
@@ -38,6 +38,7 @@ export interface IdeaCollection {
   ownerName: string
 }
 export interface Idea {
+  title: string
   id: number
   body: string
   pinned: boolean
@@ -90,9 +91,9 @@ function encodeFile(file: File) {
   })
 }
 
-export async function saveIdea(id: number, body: string, files: File[], remove: number[], key: string, inlineKeys?: WeakMap<File, string>, collectionId?: number) {
+export async function saveIdea(id: number, body: string, files: File[], remove: number[], key: string, inlineKeys?: WeakMap<File, string>, collectionId?: number, title = '') {
   const uploads = await Promise.all(files.map(async file => ({ ...await encodeFile(file), inlineKey: inlineKeys?.get(file) })))
-  return api<Idea>('/ideas', { id, body, files: uploads, remove, key, collectionId }, undefined, 46_000)
+  return api<Idea>('/ideas', { id, title, body, files: uploads, remove, key, collectionId }, undefined, 46_000)
 }
 
 export type SearchKind = 'idea' | 'task' | 'goal' | 'review'

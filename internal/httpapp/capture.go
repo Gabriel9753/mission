@@ -17,6 +17,7 @@ func quickCapture(p planRequest) {
 		Key          string `json:"key"`
 		Owner        string `json:"owner"`
 		Kind         string `json:"kind"`
+		Title        string `json:"title"`
 		Body         string `json:"body"`
 		Source       string `json:"source"`
 		CollectionID *int64 `json:"collectionId"`
@@ -35,6 +36,14 @@ func quickCapture(p planRequest) {
 		return
 	}
 	body, source := strings.TrimSpace(input.Body), strings.TrimSpace(input.Source)
+	title := strings.TrimSpace(input.Title)
+	if title != "" && (input.Kind != "idea" || !validTitle(title, 240) || strings.ContainsRune(title, 0)) {
+		p.invalid("Der Titel darf höchstens 240 Zeichen enthalten.")
+		return
+	}
+	if input.Kind == "idea" && body != "" {
+		body = input.Body
+	}
 	size := len(body) + len(source)
 	if body != "" && source != "" {
 		size += 2
@@ -43,7 +52,7 @@ func quickCapture(p planRequest) {
 		p.invalid("Der Text darf höchstens 128 KiB enthalten.")
 		return
 	}
-	if size == 0 || strings.ContainsRune(body, 0) {
+	if size == 0 && title == "" || strings.ContainsRune(body, 0) {
 		p.invalid("Die Erfassung braucht Text oder einen Link.")
 		return
 	}
@@ -59,7 +68,7 @@ func quickCapture(p planRequest) {
 		p.invalid("Wähle eine gültige Collection.")
 		return
 	}
-	entry, err := p.store.QuickCapture(p.r.Context(), p.account, requestKey, input.Kind, body, source, input.CollectionID)
+	entry, err := p.store.QuickCapture(p.r.Context(), p.account, requestKey, input.Kind, title, body, source, input.CollectionID)
 	p.answer(entry, err)
 }
 

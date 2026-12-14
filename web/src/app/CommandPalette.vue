@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { locale, t } from '../shared/i18n/language'
+import { textFilter } from '../shared/textFilter'
+import { t } from '../shared/i18n/language'
 import { computed, nextTick, onMounted, onUnmounted, ref, useId, type Component } from 'vue'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
-import { ArrowLeft, CornerDownLeft, Crosshair, Database, Keyboard, Lightbulb, Plus, Search, UserRound, Users, X } from '@lucide/vue'
+import { Activity, CalendarPlus, Paperclip, ArrowLeft, CornerDownLeft, Crosshair, Database, Keyboard, Lightbulb, Plus, Search, UserRound, Users, X } from '@lucide/vue'
 import { account } from './session'
 import { accountShortcut, captureRoute, captureShortcut, databaseShortcut, databaseURL, focusRoute, focusShortcut, managementRoute, managementShortcut, newTaskRoute, workspaceGroups } from './navigation'
 
@@ -21,6 +22,10 @@ let goUntil = 0
 const available = computed<Command[]>(() => [
   { label: 'Neue Aufgabe', route: newTaskRoute(route), hint: 'N', icon: Plus },
   { label: 'Gedanke festhalten', route: captureRoute(route.fullPath), hint: captureShortcut, icon: Lightbulb },
+  { label: 'Neue Idee', route: captureRoute(route.fullPath, 'idee'), hint: '', icon: Lightbulb },
+  { label: 'Neue Aktivität', route: { name: 'activities', query: { neu: '1' } }, hint: '', icon: Activity },
+  { label: 'Zeit nachtragen', route: { name: 'log', query: { neu: '1' } }, hint: '', icon: CalendarPlus },
+  { label: 'In Mission suchen', route: { name: 'search' }, hint: '/', icon: Search },
   route.name === 'focus'
     ? { label: 'Fokus verlassen und pausieren', route: { name: 'home' }, hint: focusShortcut, icon: ArrowLeft }
     : { label: 'Fokus öffnen', route: focusRoute(route.name), hint: focusShortcut, icon: Crosshair },
@@ -29,15 +34,26 @@ const available = computed<Command[]>(() => [
     { label: 'Konten verwalten', route: managementRoute, hint: managementShortcut, icon: Users },
     { label: 'Datenbank öffnen', href: databaseURL, hint: databaseShortcut, icon: Database },
   ] : []),
+  { label: 'Anhänge verwalten', route: { name: 'account', query: { tab: 'files' } }, hint: '', icon: Paperclip },
   { label: 'Konto öffnen', route: { name: 'account' }, hint: accountShortcut, icon: UserRound },
 ])
 const filtered = computed(() => {
-  const language = locale()
-  const term = query.value.trim().toLocaleLowerCase(language)
-  const matches = available.value.filter(cmd => t(cmd.label).toLocaleLowerCase(language).includes(term))
-  if (term) matches.push({ label: 'In Mission suchen', route: { name: 'search', query: { q: query.value.trim().slice(0,128) } }, hint: '', icon: Search })
-  return matches
+  const term = query.value.trim()
+  if (!term) return available.value
+  const matches = textFilter(term)
+  return [...available.value.filter(cmd => cmd.hint !== '/' && matches(t(cmd.label))), searchCommand()]
 })
+
+function searchCommand(): Command {
+  return { label: 'In Mission suchen', route: { name: 'search', query: { q: query.value.trim() || undefined } }, hint: t('Strg / ⌘') + ' Enter', icon: Search }
+}
+
+function enter(event: KeyboardEvent) {
+  if (event.isComposing) return
+  event.preventDefault()
+  if (event.ctrlKey || event.metaKey) run(searchCommand())
+  else run()
+}
 
 function open(help = false) {
   query.value = ''
@@ -97,7 +113,7 @@ function shortcut(event: KeyboardEvent) {
     else open(true)
     return
   }
-  if (key === 'n' || key === focusShortcut.toLowerCase()) {
+  if (key === 'n' || key === '/' || key === focusShortcut.toLowerCase()) {
     event.preventDefault()
     run(available.value.find(cmd => cmd.hint.toLowerCase() === key))
   }
@@ -118,27 +134,29 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut))
     </header>
     <template v-if="showHelp">
       <dl class="shortcut-list">
-        <div v-for="cmd in available" :key="cmd.label"><dt>{{ t(cmd.label) }}</dt><dd><kbd>{{ cmd.hint }}</kbd></dd></div>
+        <div v-if="route.name === 'focus'"><dt>{{ t('Weiterlaufen lassen') }}</dt><dd><kbd>B</kbd></dd></div>
+        <div v-for="cmd in available.filter(item => item.hint)" :key="cmd.label"><dt>{{ t(cmd.label) }}</dt><dd><kbd>{{ cmd.hint }}</kbd></dd></div>
         <div><dt>{{ t('Zwischen Aufgaben wechseln') }}</dt><dd><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd></dd></div>
         <div><dt>{{ t('Aufgabe verschieben') }}</dt><dd><kbd>Alt</kbd> {{ t('+ Pfeiltaste') }}</dd></div>
         <div><dt>{{ t('Aufgabe erledigen oder öffnen') }}</dt><dd><kbd>X</kbd></dd></div>
         <div><dt>{{ t('Timer für die Aufgabe') }}</dt><dd><kbd>T</kbd></dd></div>
         <div><dt>{{ t('Fokus-Timer pausieren oder fortsetzen') }}</dt><dd><kbd>{{ t('Leertaste') }}</kbd></dd></div>
         <div><dt>{{ t('Löschen öffnen') }}</dt><dd><kbd>{{ t('Entf') }}</kbd></dd></div>
+        <div><dt>{{ t('Idee speichern') }}</dt><dd><kbd>{{ t('Strg / ⌘') }}</kbd> + <kbd>S</kbd></dd></div>
         <div><dt>{{ t('Aufgabe oder Reflexion speichern') }}</dt><dd><kbd>{{ t('Strg / ⌘') }}</kbd> + <kbd>Enter</kbd></dd></div>
       </dl>
     </template>
     <template v-else>
     <label class="command-search"><Search :size="20" aria-hidden="true" />
-      <input ref="search" v-model="query" autofocus autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="true"
+      <input ref="search" v-model="query" maxlength="128" autofocus autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="true"
              :aria-controls="listId" :aria-activedescendant="filtered[selection] ? listId + '-' + selection : undefined"
              :placeholder="t('Befehl suchen')" :aria-label="t('Befehl suchen')"
-             @input="selection = 0" @keydown.down.prevent="scroll(1)" @keydown.up.prevent="scroll(-1)" @keydown.enter.prevent="!$event.isComposing && run()">
+             @input="selection = 0" @keydown.down.prevent="scroll(1)" @keydown.up.prevent="scroll(-1)" @keydown.enter="enter">
     </label>
     <ul :id="listId" role="listbox" :aria-label="t('Befehle')" class="command-list">
       <li v-for="(cmd, index) in filtered" :id="listId + '-' + index" :key="cmd.label" role="option" class="command-item"
           :aria-selected="index === selection" @mousedown.prevent @pointermove="selection = index" @click="run(cmd)">
-        <component :is="cmd.icon" :size="17" aria-hidden="true" /><span>{{ t(cmd.label) }}</span><kbd>{{ cmd.hint }}</kbd>
+        <component :is="cmd.icon" :size="17" aria-hidden="true" /><span>{{ t(cmd.label) }}</span><kbd v-if="cmd.hint">{{ cmd.hint }}</kbd>
       </li>
     </ul>
     <p v-if="!filtered.length" role="status" class="command-empty">{{ t('Kein passender Befehl.') }}</p>

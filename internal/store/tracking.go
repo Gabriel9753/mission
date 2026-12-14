@@ -9,6 +9,7 @@ import (
 )
 
 type Focus struct {
+	EntryNote      string     `json:"entryNote"`
 	Task           *Task      `json:"task"`
 	GoalTitle      *string    `json:"goalTitle"`
 	GoalColor      *string    `json:"goalColor"`
@@ -30,19 +31,19 @@ func (s Planner) Focus(ctx context.Context, account int64, day time.Time, prefer
 	focus.WeekEndsAt = week.AddDate(0, 0, 7)
 	err := s.DB.QueryRow(ctx, `
 		WITH running AS (
-			SELECT id, task_id, started_at, goal_id FROM time_entries WHERE account_id = $1 AND ended_at IS NULL
+			SELECT id, task_id, started_at, goal_id, note FROM time_entries WHERE account_id = $1 AND ended_at IS NULL
 		), chosen AS (
 			SELECT t.* FROM tasks t LEFT JOIN running r ON r.task_id = t.id
 			WHERE t.assignee_id = $1 AND t.deleted_at IS NULL AND t.archived_at IS NULL AND
-				(r.id IS NOT NULL OR (t.completed_at IS NULL AND (t.planned_date = $2 OR (t.planned_date < $2 AND t.series_id IS NULL))))
+				(r.id IS NOT NULL OR (t.completed_at IS NULL AND ((t.activity AND t.id=$6 AND NOT $7) OR t.planned_date = $2 OR (t.planned_date < $2 AND t.series_id IS NULL))))
 			ORDER BY (r.id IS NOT NULL) DESC, (t.id = $6 AND (NOT $7 OR t.goal_id IS NOT NULL)) DESC, (t.goal_id IS NOT NULL) DESC,
 				t.planned_date DESC, t.position, t.id LIMIT 1
 		)
-		SELECT `+taskFields+`,
+		SELECT COALESCE((SELECT note FROM running),''), `+taskFields+`,
 			(SELECT title FROM goals WHERE id = chosen.goal_id), (SELECT color FROM goals WHERE id = chosen.goal_id),
 			(SELECT id FROM running), (SELECT started_at FROM running),
 			COALESCE((SELECT floor(SUM(EXTRACT(EPOCH FROM e.ended_at - e.started_at)))::bigint
-				FROM time_entries e WHERE e.account_id = $1 AND e.task_id = chosen.id AND e.ended_at IS NOT NULL), 0),
+				FROM time_entries e WHERE NOT chosen.activity AND e.account_id = $1 AND e.task_id = chosen.id AND e.ended_at IS NOT NULL), 0),
 			statement_timestamp(),
 			COALESCE((SELECT minutes FROM goal_targets WHERE account_id = $1 AND goal_id = chosen.goal_id
 				AND week_start <= $3::date ORDER BY week_start DESC LIMIT 1), 0),
@@ -51,7 +52,7 @@ func (s Planner) Focus(ctx context.Context, account int64, day time.Time, prefer
 				AND e.started_at < $5 AND COALESCE(e.ended_at, statement_timestamp()) > $4), 0),
 			EXISTS (SELECT 1 FROM running WHERE goal_id = chosen.goal_id),
 			`+pomodoroForFocus+`
-		FROM chosen`, account, day, week, week, focus.WeekEndsAt, preferredTask, preferGoalOnly).Scan(&task.ID, &task.Title, &task.Notes, &task.GoalID, &task.Day, &task.CompletedAt, &task.SeriesID, &task.SeriesDay, &task.Color, &task.ArchivedAt, &task.CreatedAt,
+		FROM chosen`, account, day, week, week, focus.WeekEndsAt, preferredTask, preferGoalOnly).Scan(&focus.EntryNote, &task.Activity, &task.ID, &task.Title, &task.Notes, &task.GoalID, &task.Day, &task.CompletedAt, &task.SeriesID, &task.SeriesDay, &task.Color, &task.ArchivedAt, &task.CreatedAt,
 		&focus.GoalTitle, &focus.GoalColor, &focus.EntryID, &focus.StartedAt, &focus.TrackedSeconds, &focus.Now,
 		&focus.GoalTarget, &focus.GoalSeconds, &focus.GoalRunning, &focus.Pomodoro)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -82,28 +83,49 @@ func (s Planner) TimerStatus(ctx context.Context, account int64) (TimerStatus, e
 	return status, err
 }
 
-func (s Planner) StartTimer(ctx context.Context, account, taskID int64, day time.Time) error {
+// Switching is atomic. If the new timer cannot start, the previous one keeps running.
+func (s Planner) StartTimer(ctx context.Context, account, taskID int64, day time.Time, previous int64, note string) error {
 	return s.write(ctx, func(tx pgx.Tx) error {
-		var active bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (
-			SELECT 1 FROM time_entries WHERE account_id = $1 AND ended_at IS NULL
-		)`, account).Scan(&active); err != nil {
+		var started time.Time
+		if err := tx.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&started); err != nil {
 			return err
 		}
-		if active {
-			return ErrConflict
+		if previous != 0 {
+			if err := tx.QueryRow(ctx, `UPDATE time_entries SET ended_at=GREATEST($3, started_at + interval '1 microsecond')
+				WHERE id=$2 AND account_id=$1 AND ended_at IS NULL AND task_id<>$4 RETURNING ended_at`, account, previous, started, taskID).Scan(&started); err != nil {
+				return err
+			}
 		}
-		var started time.Time
-		err := tx.QueryRow(ctx, `
-			INSERT INTO time_entries (account_id, task_id, goal_id, started_at)
-			SELECT t.assignee_id, t.id, t.goal_id, clock_timestamp()
-			FROM tasks t WHERE t.assignee_id = $1 AND t.id = $2 AND t.deleted_at IS NULL AND t.archived_at IS NULL
-			AND EXISTS (SELECT 1 FROM accounts WHERE id=$1 AND disabled_at IS NULL)
-			AND t.completed_at IS NULL AND (t.planned_date = $3 OR (t.planned_date < $3 AND t.series_id IS NULL))
-			RETURNING started_at
-		`, account, taskID, day).Scan(&started)
+		var blocked bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM time_entries WHERE account_id=$1 AND (ended_at IS NULL OR ended_at>$2))`, account, started).Scan(&blocked); err != nil {
+			return err
+		}
+		if blocked {
+			return ErrOverlap
+		}
+
+		// Only the most recent block can be resumed. Never bridge another task or a manually booked range.
+		result, err := tx.Exec(ctx, `WITH last AS (
+				SELECT * FROM time_entries WHERE account_id=$1 ORDER BY started_at DESC LIMIT 1
+			), resumed AS (
+				DELETE FROM time_entries e USING last l, accounts a, tasks t
+				WHERE e.id=l.id AND a.id=$1 AND t.id=$2 AND l.task_id=t.id AND l.timed
+					AND l.goal_id IS NOT DISTINCT FROM t.goal_id AND a.merge_minutes>0
+					AND l.ended_at >= $4::timestamptz - make_interval(mins=>a.merge_minutes)
+				RETURNING e.started_at,e.note
+			)
+			INSERT INTO time_entries(account_id,task_id,goal_id,started_at,timed,note)
+			SELECT t.assignee_id,t.id,t.goal_id,COALESCE(r.started_at,$4),true,
+				concat_ws(chr(10),nullif(r.note,''),nullif($5::text,''))
+			FROM tasks t LEFT JOIN resumed r ON true
+			WHERE t.assignee_id=$1 AND t.id=$2 AND t.deleted_at IS NULL AND t.archived_at IS NULL
+				AND EXISTS (SELECT 1 FROM accounts WHERE id=$1 AND disabled_at IS NULL)
+				AND t.completed_at IS NULL AND (t.activity OR t.planned_date=$3 OR (t.planned_date<$3 AND t.series_id IS NULL))`, account, taskID, day, started, note)
 		if err != nil {
 			return err
+		}
+		if result.RowsAffected() != 1 {
+			return ErrConflict
 		}
 		return startPomodoroWork(ctx, tx, account, taskID, started)
 	})
@@ -131,6 +153,8 @@ func (s Planner) PauseTimer(ctx context.Context, account, entryID int64) (int64,
 }
 
 type Entry struct {
+	Activity  bool      `json:"activity"`
+	Note      string    `json:"note"`
 	ID        int64     `json:"id"`
 	TaskID    int64     `json:"taskId"`
 	TaskTitle string    `json:"taskTitle"`
@@ -152,7 +176,7 @@ func (s Planner) GoalSeconds(ctx context.Context, account int64, start, end time
 
 func (s Planner) Entries(ctx context.Context, account int64, start, end time.Time) ([]Entry, error) {
 	rows, err := s.DB.Query(ctx, `
-		SELECT e.id, e.task_id, t.title, g.title, g.color, e.started_at, e.ended_at,
+		SELECT t.activity,e.note,e.id, e.task_id, t.title, g.title, g.color, e.started_at, e.ended_at,
 			floor(EXTRACT(EPOCH FROM LEAST(e.ended_at, $3::timestamptz) - GREATEST(e.started_at, $2::timestamptz)))::bigint
 		FROM time_entries e JOIN tasks t ON t.id = e.task_id LEFT JOIN goals g ON g.id = e.goal_id
 		WHERE e.account_id = $1 AND e.started_at < $3 AND e.ended_at > $2
@@ -166,11 +190,11 @@ func (s Planner) Entries(ctx context.Context, account int64, start, end time.Tim
 func (s Planner) RunningEntry(ctx context.Context, account int64, start, end time.Time) (*Entry, error) {
 	var entry Entry
 	err := s.DB.QueryRow(ctx, `
-		SELECT e.id, e.task_id, t.title, g.title, g.color, e.started_at, now(),
+		SELECT t.activity,e.note,e.id, e.task_id, t.title, g.title, g.color, e.started_at, now(),
 			floor(EXTRACT(EPOCH FROM GREATEST(LEAST(now(), $3::timestamptz) - GREATEST(e.started_at, $2::timestamptz), interval '0 seconds')))::bigint
 		FROM time_entries e JOIN tasks t ON t.id = e.task_id LEFT JOIN goals g ON g.id = e.goal_id
 		WHERE e.account_id = $1 AND e.ended_at IS NULL AND e.started_at < $3 AND now() > $2`,
-		account, start, end).Scan(&entry.ID, &entry.TaskID, &entry.TaskTitle, &entry.GoalTitle, &entry.GoalColor,
+		account, start, end).Scan(&entry.Activity, &entry.Note, &entry.ID, &entry.TaskID, &entry.TaskTitle, &entry.GoalTitle, &entry.GoalColor,
 		&entry.Start, &entry.End, &entry.Seconds)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -178,7 +202,7 @@ func (s Planner) RunningEntry(ctx context.Context, account int64, start, end tim
 	return &entry, err
 }
 
-func (s Planner) SaveEntry(ctx context.Context, account int64, entry Entry) error {
+func (s Planner) SaveEntry(ctx context.Context, account int64, entry Entry, merge bool) error {
 	return s.write(ctx, func(tx pgx.Tx) error {
 		var goalID *int64
 		if err := tx.QueryRow(ctx, `SELECT goal_id FROM tasks WHERE id = $2 AND ((assignee_id = $1 AND deleted_at IS NULL) OR
@@ -186,27 +210,98 @@ func (s Planner) SaveEntry(ctx context.Context, account int64, entry Entry) erro
 			account, entry.TaskID, entry.ID).Scan(&goalID); err != nil {
 			return err
 		}
-		var overlaps bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (
-			SELECT 1 FROM time_entries WHERE account_id = $1 AND id <> $2 AND started_at < $4
-				AND (ended_at IS NULL OR ended_at > $3)
-		)`, account, entry.ID, entry.Start, entry.End).Scan(&overlaps); err != nil {
+		// Retain the goal that was booked, even after the task has moved.
+		if entry.ID != 0 {
+			if err := tx.QueryRow(ctx, `SELECT CASE WHEN task_id=$3 THEN goal_id ELSE $4::bigint END
+				FROM time_entries WHERE account_id=$1 AND id=$2 AND ended_at IS NOT NULL`, account, entry.ID, entry.TaskID, goalID).Scan(&goalID); err != nil {
+				return err
+			}
+		}
+		rows, err := tx.Query(ctx, `SELECT id,task_id,started_at,ended_at,note,goal_id IS NOT DISTINCT FROM $5::bigint
+			FROM time_entries WHERE account_id=$1 AND id<>$2 AND started_at<$4 AND (ended_at IS NULL OR ended_at>$3)
+			ORDER BY started_at`, account, entry.ID, entry.Start, entry.End, goalID)
+		if err != nil {
 			return err
 		}
-		if overlaps {
-			return ErrOverlap
+		defer rows.Close()
+		var ids []int64
+		for rows.Next() {
+			var id, task int64
+			var start time.Time
+			var end *time.Time
+			var note string
+			var sameGoal bool
+			if err := rows.Scan(&id, &task, &start, &end, &note, &sameGoal); err != nil {
+				return err
+			}
+			if task != entry.TaskID || !sameGoal || end == nil && entry.End.Before(time.Now()) {
+				return ErrOverlap
+			}
+			ids = append(ids, id)
+			if start.Before(entry.Start) {
+				entry.Start = start
+			}
+			if end != nil && end.After(entry.End) {
+				entry.End = *end
+			}
+			if note != "" {
+				if entry.Note != "" {
+					entry.Note += "\n"
+				}
+				entry.Note += note
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if len(ids) > 0 {
+			if !merge {
+				return ErrMerge
+			}
+			if _, err := tx.Exec(ctx, `UPDATE time_entries SET ended_at=greatest(clock_timestamp(),started_at+interval '1 microsecond')
+				WHERE account_id=$1 AND id=ANY($2) AND ended_at IS NULL`, account, ids); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "DELETE FROM time_entries WHERE account_id=$1 AND id=ANY($2)", account, ids); err != nil {
+				return err
+			}
 		}
 		if entry.ID == 0 {
-			_, err := tx.Exec(ctx, `INSERT INTO time_entries (account_id, task_id, goal_id, started_at, ended_at)
-				VALUES ($1, $2, $3, $4, $5)`, account, entry.TaskID, goalID, entry.Start, entry.End)
+			_, err := tx.Exec(ctx, `INSERT INTO time_entries(account_id,task_id,goal_id,started_at,ended_at,note)
+				VALUES ($1,$2,$3,$4,$5,$6)`, account, entry.TaskID, goalID, entry.Start, entry.End, entry.Note)
 			return err
 		}
-		result, err := tx.Exec(ctx, `UPDATE time_entries SET task_id = $3,
-			goal_id = CASE WHEN task_id = $3 THEN goal_id ELSE $4 END,
-			started_at = $5, ended_at = $6 WHERE account_id = $1 AND id = $2 AND ended_at IS NOT NULL`,
-			account, entry.ID, entry.TaskID, goalID, entry.Start, entry.End)
-		if err == nil && result.RowsAffected() == 0 {
-			return pgx.ErrNoRows
+		_, err = tx.Exec(ctx, `UPDATE time_entries SET task_id=$3,goal_id=$4,started_at=$5,ended_at=$6,note=$7,
+			timed=timed AND task_id=$3 AND started_at=$5 AND ended_at=$6
+			WHERE account_id=$1 AND id=$2`, account, entry.ID, entry.TaskID, goalID, entry.Start, entry.End, entry.Note)
+		return err
+	})
+}
+
+func (s Planner) PurgeRemovedEntries(ctx context.Context) error {
+	_, err := s.DB.Exec(ctx, "DELETE FROM removed_entries WHERE removed_at < now()-interval '1 minute'")
+	return err
+}
+
+var ErrMerge = errors.New("merge confirmation needed")
+
+func (s Planner) RemoveEntry(ctx context.Context, account, id int64, undo bool) error {
+	return s.write(ctx, func(tx pgx.Tx) error {
+		if !undo {
+			return tx.QueryRow(ctx, `WITH removed AS (
+					DELETE FROM time_entries WHERE account_id=$1 AND id=$2 AND ended_at IS NOT NULL RETURNING *
+				) INSERT INTO removed_entries(account_id,id,task_id,goal_id,started_at,ended_at,note,timed)
+					SELECT account_id,id,task_id,goal_id,started_at,ended_at,note,timed FROM removed RETURNING id`, account, id).Scan(&id)
+		}
+		err := tx.QueryRow(ctx, `WITH restored AS (
+				DELETE FROM removed_entries r WHERE account_id=$1 AND id=$2
+					AND removed_at >= now()-interval '1 minute' AND NOT EXISTS (
+					SELECT 1 FROM time_entries e WHERE e.account_id=$1 AND e.started_at<r.ended_at AND (e.ended_at IS NULL OR e.ended_at>r.started_at)
+				) RETURNING *
+			) INSERT INTO time_entries(account_id,id,task_id,goal_id,started_at,ended_at,note,timed) OVERRIDING SYSTEM VALUE
+				SELECT account_id,id,task_id,goal_id,started_at,ended_at,note,timed FROM restored RETURNING id`, account, id).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrConflict
 		}
 		return err
 	})
@@ -279,4 +374,32 @@ func (s Planner) SaveReflection(ctx context.Context, account int64, week time.Ti
 		DO UPDATE SET wins = EXCLUDED.wins, obstacles = EXCLUDED.obstacles, next_steps = EXCLUDED.next_steps`,
 		account, week, reflection.Wins, reflection.Obstacles, reflection.NextSteps)
 	return err
+}
+
+func (s Planner) ActivityHistory(ctx context.Context, account, id int64) ([]Entry, error) {
+	rows, err := s.DB.Query(ctx, `SELECT t.activity,e.note,e.id,e.task_id,t.title,g.title,g.color,e.started_at,e.ended_at,
+		floor(EXTRACT(EPOCH FROM e.ended_at-e.started_at))::bigint
+		FROM time_entries e JOIN tasks t ON t.id=e.task_id LEFT JOIN goals g ON g.id=e.goal_id
+		WHERE e.account_id=$1 AND t.activity AND t.id=$2 AND e.ended_at IS NOT NULL ORDER BY e.started_at DESC`, account, id)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Entry])
+}
+
+func (s Planner) SaveEntryNote(ctx context.Context, account, id int64, note string) error {
+	return s.write(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "UPDATE time_entries SET note=$3 WHERE account_id=$1 AND id=$2 RETURNING id", account, id, note).Scan(&id)
+	})
+}
+
+func (s Planner) SaveMergeMinutes(ctx context.Context, account int64, minutes int) error {
+	_, err := s.DB.Exec(ctx, "UPDATE accounts SET merge_minutes=$2 WHERE id=$1", account, minutes)
+	return err
+}
+
+func (s Planner) MergeMinutes(ctx context.Context, account int64) (int, error) {
+	var minutes int
+	err := s.DB.QueryRow(ctx, "SELECT merge_minutes FROM accounts WHERE id=$1", account).Scan(&minutes)
+	return minutes, err
 }

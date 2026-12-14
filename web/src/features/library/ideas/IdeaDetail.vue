@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
-import { Trash2, X } from '@lucide/vue'
+import { Maximize2, Minimize2, Trash2, X } from '@lucide/vue'
 import { captureOnline, requestKey } from '../../capture/captureQueue'
 import { ApiError } from '../../../app/session'
 import { ideaBodyLimit, ideaBodyLimitMessage, saveIdea, type Idea } from '../ideaLibrary'
@@ -10,12 +10,15 @@ import IdeaContent from './IdeaContent.vue'
 import IdeaEditor from './IdeaEditor.vue'
 import IdeaMarginalia from './IdeaMarginalia.vue'
 
-const props = defineProps<{ idea?: Idea; problem?: string; startEditing?: boolean; busy?: boolean; confirmingDelete?: boolean }>()
+const props = defineProps<{ idea?: Idea; problem?: string; busy?: boolean; confirmingDelete?: boolean }>()
 const emit = defineEmits<{ close: []; saved: [idea: Idea]; changed: []; delete: [idea: Idea] }>()
 const dialog = ref<HTMLDialogElement>()
 const editor = ref<InstanceType<typeof IdeaEditor>>()
 const heading = useId()
-const preview = ref(!props.startEditing)
+const preview = ref(false)
+const fullscreen = ref(false)
+const title = ref('')
+const savedTitle = ref('')
 const draft = ref('')
 const saved = ref('')
 const files = ref<File[]>([])
@@ -25,17 +28,19 @@ const saving = ref(false)
 const attachmentsUnconfirmed = ref(false)
 const error = ref('')
 const savedOnce = ref(false)
-const dirty = computed(() => draft.value.trim() !== saved.value || files.value.length > 0 || removed.value.length > 0)
+const dirty = computed(() => title.value.trim() !== savedTitle.value || draft.value !== saved.value || files.value.length > 0 || removed.value.length > 0)
 const feedback = computed(() => saving.value ? 'Wird gespeichert …' : dirty.value ? 'Ungespeicherte Änderungen' : savedOnce.value ? 'Gespeichert' : '')
 
-type Snapshot = { body: string; files: File[]; removed: number[]; key: string }
+type Snapshot = { title: string; body: string; files: File[]; removed: number[]; key: string }
 let timer: ReturnType<typeof setTimeout>
 let operation: Promise<boolean> | undefined
 let attempt: Snapshot | undefined
 let pressedOutside = false
 
-watch(() => props.idea?.body, body => {
-  if (body === undefined || dirty.value) return
+watch(() => props.idea, idea => {
+  if (!idea || dirty.value || saving.value) return
+  const body = idea.body
+  if (savedTitle.value !== idea.title) title.value = savedTitle.value = idea.title
   saved.value = body
   draft.value = body
 }, { immediate: true })
@@ -45,9 +50,9 @@ watch(() => props.idea?.canEdit, allowed => {
     if (props.idea) preview.value = true
   } else if (!preview.value) void nextTick(() => editor.value?.focus())
 })
-watch([draft, files, removed, captureOnline, () => props.confirmingDelete], () => {
+watch([title, draft, files, removed, captureOnline, () => props.confirmingDelete], () => {
   clearTimeout(timer)
-  if (props.idea?.canEdit && (dirty.value || attempt) && captureOnline.value && !props.confirmingDelete) timer = setTimeout(() => { void flush() }, 500)
+  if (props.idea?.canEdit && (dirty.value || attempt) && captureOnline.value && !props.confirmingDelete) timer = setTimeout(() => { void flush() }, 1500)
   else if (!dirty.value && !attempt) error.value = ''
 })
 
@@ -58,19 +63,20 @@ async function storeChanges(id: number) {
     while (dirty.value || attempt) {
       if (!captureOnline.value) throw new Error('Offline. Änderungen warten auf eine Verbindung.')
       if (!attempt) {
-        const body = draft.value.trim()
+        const body = draft.value
         if (new TextEncoder().encode(body).length > ideaBodyLimit) throw new Error(ideaBodyLimitMessage)
-        if (!body && !files.value.length && !props.idea?.files?.some(file => !removed.value.includes(file.id))) {
+        if (!body.trim() && !title.value.trim() && !files.value.length && !props.idea?.files?.some(file => !removed.value.includes(file.id))) {
           throw new Error('Gib Text ein oder füge einen Anhang hinzu.')
         }
-        attempt = { body, files: [...files.value], removed: [...removed.value], key: requestKey() }
+        attempt = { title: title.value.trim(), body, files: [...files.value], removed: [...removed.value], key: requestKey() }
       }
       const sent = attempt
       attachmentsUnconfirmed.value = !!(sent.files.length || sent.removed.length)
-      const idea = await saveIdea(id, sent.body, sent.files, sent.removed, sent.key, keys)
+      const idea = await saveIdea(id, sent.body, sent.files, sent.removed, sent.key, keys, undefined, sent.title)
       attempt = undefined
       attachmentsUnconfirmed.value = false
-      saved.value = idea.body
+      savedTitle.value = sent.title
+      saved.value = sent.body
       files.value = files.value.filter(file => !sent.files.includes(file))
       removed.value = removed.value.filter(file => !sent.removed.includes(file))
       emit('saved', idea)
@@ -115,12 +121,16 @@ async function toggleMode() {
   }
 }
 
-function modeShortcut(event: KeyboardEvent) {
-  if (!props.idea?.canEdit || event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.shiftKey ||
-      !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'e') return
+function editorShortcut(event: KeyboardEvent) {
+  if (!props.idea?.canEdit || event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
+      !(event.ctrlKey || event.metaKey)) return
+  const key = event.key.toLowerCase()
+  if (key !== 'e' && key !== 's') return
   event.preventDefault()
   event.stopPropagation()
-  void toggleMode()
+  if (event.repeat) return
+  if (key === 's') void flush()
+  else void toggleMode()
 }
 
 async function close() {
@@ -151,6 +161,7 @@ function endClick(event: MouseEvent) {
 function resetDraft() {
   attempt = undefined
   attachmentsUnconfirmed.value = false
+  title.value = savedTitle.value
   draft.value = saved.value
   files.value = []
   removed.value = []
@@ -182,8 +193,8 @@ defineExpose({ flush, settleAutosave, resetDraft })
 </script>
 
 <template>
-  <dialog ref="dialog" class="idea-detail" :aria-labelledby="heading" @cancel.prevent="close"
-          @pointerdown="startClick" @click="endClick" @keydown="modeShortcut">
+  <dialog ref="dialog" class="idea-detail" :class="{ fullscreen }" :aria-labelledby="heading" @cancel.prevent="close"
+          @pointerdown="startClick" @click="endClick" @keydown="editorShortcut">
     <header class="idea-detail-heading">
       <div class="idea-detail-identity">
         <h2 :id="heading">{{ t('Idee') }}</h2>
@@ -191,11 +202,15 @@ defineExpose({ flush, settleAutosave, resetDraft })
       </div>
       <div class="idea-detail-actions">
         <slot name="collection" />
+        <button type="button" class="icon-button" :title="t(fullscreen ? 'Vollbild verlassen' : 'Vollbild')" :aria-label="t(fullscreen ? 'Vollbild verlassen' : 'Vollbild')" @click="fullscreen = !fullscreen">
+          <Minimize2 v-if="fullscreen" :size="17" /><Maximize2 v-else :size="17" />
+        </button>
         <button v-if="idea?.canManage" type="button" class="icon-button idea-trash" :aria-label="t('Idee löschen')" :title="t('Idee löschen')" :disabled="busy" @click="remove"><Trash2 :size="16" /></button>
         <button type="button" class="icon-button" autofocus :aria-label="t('Schließen')" @click="close"><X :size="19" /></button>
       </div>
     </header>
     <template v-if="idea">
+      <input v-if="idea.canEdit && !preview" v-model="title" maxlength="240" class="idea-title-input" :placeholder="t('Titel (optional)')" :aria-label="t('Titel')">
       <IdeaEditor v-if="idea.canEdit" ref="editor" v-model="draft" v-model:preview="preview" v-model:files="files" v-model:removed="removed"
                   :existing="idea.files" :keys="keys" :attachments-busy="saving || attachmentsUnconfirmed" @toggle="toggleMode"
                   @keydown.ctrl.enter.prevent="flush" @keydown.meta.enter.prevent="flush">

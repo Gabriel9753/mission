@@ -43,6 +43,7 @@ type DataTask struct {
 }
 
 type DataEntry struct {
+	Note   string    `json:"note"`
 	TaskID int64     `json:"taskId"`
 	GoalID *int64    `json:"goalId"`
 	Start  time.Time `json:"start"`
@@ -110,13 +111,13 @@ func (s Planner) ExportWorkspace(ctx context.Context, account int64, attachments
 				'goalId', goal_id, 'start', start_date, 'end', end_date, 'frequency', frequency, 'every', repeat_every, 'weekdays', weekdays,
 				'color', color, 'monthAtEnd', month_at_end, 'shortMonths', short_months, 'skipDates', skip_dates) ORDER BY id)
 				FROM task_series WHERE account_id = $1), '[]'::jsonb),
-			'tasks', COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'title', title, 'notes', notes, 'day', planned_date,
+			'tasks', COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'title', title, 'notes', notes, 'day', planned_date, 'activity', activity,
 				'goalId', goal_id, 'completedAt', completed_at, 'seriesId', series_id, 'seriesDay', series_day,
 				'deleted', deleted_at, 'archivedAt', archived_at, 'createdAt', created_at, 'color', color, 'exception', series_exception,
 				'checklist', COALESCE((SELECT jsonb_agg(jsonb_build_object('title', c.title, 'done', c.done) ORDER BY c.id)
 					FROM task_checklist_steps c WHERE c.task_id=owned.id), '[]'::jsonb)) ORDER BY planned_date, position, id) FROM owned), '[]'::jsonb),
 			'entries', COALESCE((SELECT jsonb_agg(jsonb_build_object('taskId', task_id, 'goalId', goal_id,
-				'start', started_at, 'end', ended_at) ORDER BY id) FROM time_entries WHERE account_id = $1
+				'note', note, 'start', started_at, 'end', ended_at) ORDER BY id) FROM time_entries WHERE account_id = $1
 				AND ended_at IS NOT NULL AND task_id IN (SELECT id FROM owned)
 				AND (goal_id IS NULL OR goal_id IN (SELECT id FROM personal))), '[]'::jsonb),
 			'reviews', COALESCE((SELECT jsonb_agg(jsonb_build_object('week', week_start, 'wins', wins,
@@ -125,7 +126,7 @@ func (s Planner) ExportWorkspace(ctx context.Context, account int64, attachments
 			'collections', COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'title', title, 'description', description,
 				'createdAt', created_at, 'updatedAt', updated_at, 'pinned', pinned, 'archived', archived_at) ORDER BY id)
 				FROM idea_collections WHERE account_id = $1), '[]'::jsonb),
-			'ideas', COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'body', body, 'createdAt', created_at,
+			'ideas', COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'title', title, 'body', body, 'createdAt', created_at,
 				'updatedAt', updated_at, 'summary', summary, 'collectionId', collection_id,
 				'expiresAt', expires_at, 'pinned', pinned, 'completed', completed, 'archived', archived_at,
 				'notes', COALESCE((SELECT jsonb_agg(jsonb_build_object('body',n.body,'createdAt',n.created_at) ORDER BY n.id)
@@ -220,12 +221,12 @@ func (s Planner) ImportWorkspace(ctx context.Context, account int64, data Worksp
 			}
 			var id int64
 			if err := tx.QueryRow(ctx, `INSERT INTO tasks
-				(account_id,assignee_id,title,notes,goal_id,planned_date,position,completed_at,series_id,series_day,series_exception,deleted_at,color,archived_at,created_at)
+				(account_id,assignee_id,title,notes,goal_id,planned_date,position,completed_at,series_id,series_day,series_exception,deleted_at,color,archived_at,created_at,activity)
 				VALUES ($1,$1,$2,$3,$4,$5::text::date,
 				(SELECT COALESCE(max(position),0)+1 FROM tasks WHERE assignee_id=$1 AND planned_date IS NOT DISTINCT FROM $5::text::date),
-				$6,$7,$8::text::date,$9,$10,$11,$12,$13) RETURNING id`, account, task.Title, task.Notes, goal, task.Day,
+				$6,$7,$8::text::date,$9,$10,$11,$12,$13,$14) RETURNING id`, account, task.Title, task.Notes, goal, task.Day,
 				task.CompletedAt, rule, task.SeriesDay, task.Exception || task.Deleted != nil || task.ArchivedAt != nil,
-				task.Deleted, task.Color, task.ArchivedAt, task.CreatedAt).Scan(&id); err != nil {
+				task.Deleted, task.Color, task.ArchivedAt, task.CreatedAt, task.Activity).Scan(&id); err != nil {
 				return err
 			}
 			tasks[task.ID] = id
@@ -248,13 +249,13 @@ func (s Planner) ImportWorkspace(ctx context.Context, account int64, data Worksp
 		for _, entry := range data.Entries {
 			task := tasks[entry.TaskID]
 			goal, err := reference(goals, entry.GoalID)
-			if err != nil || task == 0 || entry.Start.IsZero() || !entry.End.After(entry.Start) || entry.End.After(time.Now()) {
+			if err != nil || task == 0 || entry.Start.IsZero() || !entry.End.After(entry.Start) || entry.Start.After(time.Now()) {
 				return ErrInvalidData
 			}
-			inserted, err := tx.Exec(ctx, `INSERT INTO time_entries (account_id,task_id,goal_id,started_at,ended_at)
-				SELECT $1,$2,$3,$4,$5 WHERE NOT EXISTS (
+			inserted, err := tx.Exec(ctx, `INSERT INTO time_entries (account_id,task_id,goal_id,started_at,ended_at,note)
+				SELECT $1,$2,$3,$4,$5,$6 WHERE NOT EXISTS (
 					SELECT 1 FROM time_entries WHERE account_id=$1 AND started_at<$5 AND (ended_at IS NULL OR ended_at>$4)
-				)`, account, task, goal, entry.Start, entry.End)
+				)`, account, task, goal, entry.Start, entry.End, entry.Note)
 			if err != nil {
 				return err
 			}
@@ -298,9 +299,9 @@ func (s Planner) ImportWorkspace(ctx context.Context, account int64, data Worksp
 			if updated.Before(idea.CreatedAt) {
 				updated = idea.CreatedAt
 			}
-			if err := tx.QueryRow(ctx, `INSERT INTO ideas (account_id, body, created_at, expires_at, archived_at, pinned, completed, task_id, updated_at, summary, collection_id)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`, account, idea.Body, idea.CreatedAt, idea.ExpiresAt,
-				idea.Archived, idea.Pinned, idea.Completed, task, updated, idea.Summary, collection).Scan(&id); err != nil {
+			if err := tx.QueryRow(ctx, `INSERT INTO ideas (account_id, body, created_at, expires_at, archived_at, pinned, completed, task_id, updated_at, summary, collection_id, title)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`, account, idea.Body, idea.CreatedAt, idea.ExpiresAt,
+				idea.Archived, idea.Pinned, idea.Completed, task, updated, idea.Summary, collection, idea.Title).Scan(&id); err != nil {
 				return err
 			}
 			if err := insertIdeaFiles(ctx, tx, id, idea.Attachments); err != nil {
@@ -331,7 +332,7 @@ func (s Planner) ClearPersonalTasks(ctx context.Context, account int64) (int64, 
 		}
 		err := tx.QueryRow(ctx, `WITH removed AS (
 			UPDATE tasks t SET deleted_at = clock_timestamp(), series_exception = series_id IS NOT NULL
-			WHERE t.assignee_id = $1 AND t.deleted_at IS NULL
+			WHERE t.assignee_id = $1 AND NOT t.activity AND t.deleted_at IS NULL
 			  AND NOT EXISTS (SELECT 1 FROM goals g WHERE g.id = t.goal_id AND g.shared)
 			RETURNING id
 		), stopped AS (

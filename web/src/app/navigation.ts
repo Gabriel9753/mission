@@ -1,4 +1,4 @@
-import { Archive, CalendarDays, ChartNoAxesColumnIncreasing, Flag, Inbox, LayoutDashboard, Lightbulb, PanelsTopLeft } from '@lucide/vue'
+import { Activity, Archive, CalendarDays, ChartNoAxesColumnIncreasing, Flag, Inbox, LayoutDashboard, Lightbulb, PanelsTopLeft } from '@lucide/vue'
 import { todayFocusRoute } from '../shared/planner'
 import type { LocationQueryValue, RouteLocationNormalizedLoaded, Router } from 'vue-router'
 
@@ -10,6 +10,7 @@ export const workspaceGroups = [
   ],
   [
     { name: 'inbox', label: 'Inbox', command: 'Inbox öffnen', hint: 'G E', icon: Inbox },
+    { name: 'activities', label: 'Aktivitäten', command: 'Aktivitäten öffnen', hint: 'G T', icon: Activity },
     { name: 'ideas', label: 'Ideen', command: 'Ideen öffnen', hint: 'G I', icon: Lightbulb },
   ],
   [

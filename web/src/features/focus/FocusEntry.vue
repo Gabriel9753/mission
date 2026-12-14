@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Crosshair } from '@lucide/vue'
 import { account, api, focusRevision } from '../../app/session'
-import { focusSeconds, timerLabel, type FocusState } from '../../shared/planner'
+import { tabTimer, focusSeconds, timerLabel, type FocusState } from '../../shared/planner'
 import { focusRoute, focusShortcut } from '../../app/navigation'
 import { t } from '../../shared/i18n/language'
 
@@ -33,6 +33,7 @@ watch([preferred, () => account.value?.username, focusRevision, refresh], async 
 }, { immediate: true })
 
 const time = computed(() => preview.value ? timerLabel(focusSeconds(preview.value, elapsed.value)) : '')
+watch([time, () => preview.value?.entryId], ([value, running]) => { tabTimer.value = running ? value : '' })
 function refreshVisible() { if (!document.hidden) refresh.value++ }
 
 onMounted(() => {
@@ -43,6 +44,7 @@ onMounted(() => {
   document.addEventListener('visibilitychange', refreshVisible)
 })
 onUnmounted(() => {
+  tabTimer.value = ''
   clearInterval(ticker)
   clearInterval(poll)
   document.removeEventListener('visibilitychange', refreshVisible)

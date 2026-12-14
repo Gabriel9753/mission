@@ -113,9 +113,9 @@ func requireCollectionAdd(ctx context.Context, tx pgx.Tx, account int64, collect
 	return tx.QueryRow(ctx, "SELECT collection_id FROM accessible_idea_collections WHERE account_id=$1 AND collection_id=$2 AND can_add", account, *collection).Scan(&id)
 }
 
-func insertIdea(ctx context.Context, tx pgx.Tx, account int64, body string, collection *int64, id *int64) error {
+func insertIdea(ctx context.Context, tx pgx.Tx, account int64, title, body string, collection *int64, id *int64) error {
 	if err := requireCollectionAdd(ctx, tx, account, collection); err != nil {
 		return err
 	}
-	return tx.QueryRow(ctx, "INSERT INTO ideas (account_id,body,collection_id) VALUES ($1,$2,$3) RETURNING id", account, body, collection).Scan(id)
+	return tx.QueryRow(ctx, "INSERT INTO ideas (account_id,title,body,collection_id) VALUES ($1,$2,$3,$4) RETURNING id", account, title, body, collection).Scan(id)
 }
