@@ -118,7 +118,9 @@ Unter **Konto → Einstellungen → Fokus** kannst du festlegen, wie lange eine 
 
 **Teilen auf Android** – Öffne die HTTPS-Adresse in einem Browser, der Mission als WebAPK installiert, etwa Chrome. Wähle im Menü „App installieren“, melde dich in der installierten App an und wähle unter Konto → Einstellungen eine Standard-Collection. Anschließend kannst du in Vivaldi über das Android-Teilen-Menü Mission auswählen. Ohne Vorgabe fragt Mission bei jedem Teilen nach der Collection. Fehlt Mission im Menü, kopiere den Link und nutze „Kopierten Link als Idee speichern“ in der Schnellerfassung.
 
-**Kurze Timer** – Unter Konto → Einstellungen kannst du die Mindestdauer in Minuten festlegen. Bei 2 werden Timer unter zwei Minuten samt Buchungsnotiz verworfen. 0 deaktiviert die Funktion. Manuell gebuchte Zeiten und bereits gespeicherte, fortgesetzte Blöcke bleiben erhalten.
+**Pausen im Kalender** – Pausieren beendet die laufende Buchung. Fortsetzen startet einen neuen Abschnitt ohne Pausenzeit. In der Kalenderansicht erscheinen aufeinanderfolgende Timer derselben Aufgabe oder Aktivität mit bis zu fünf Minuten Abstand als ein Block. Anklicken öffnet die einzelnen Abschnitte. Unter Konto → Einstellungen kannst du die Grenze ändern oder mit 0 ausschalten. Liste und Rückblick verwenden immer die tatsächlichen Buchungen.
+
+**Kurze Timer** – Unter Konto → Einstellungen kannst du die Mindestdauer in Minuten festlegen. Bei 2 werden Timer unter zwei Minuten samt Buchungsnotiz verworfen. 0 deaktiviert die Funktion. Die Mindestdauer gilt pro Timerabschnitt. Manuelle Buchungen bleiben erhalten.
 
 Der [Mission Clipper](extension/README.md) speichert Artikel und Videos aus Chrome, Vivaldi oder Edge in Ideen. Im Editor kannst du Bilder per Drag-and-drop einfügen und mit `[[bild.png]]` im Text platzieren. `Strg/⌘ E` wechselt zwischen Schreiben und Lesen. Mit `Strg/⌘ S` speicherst du eine Idee sofort. Im Editor kannst du die Live-Vorschau zuschalten und im Vollbild schreiben. Unter **Konto → Dateien** kannst du Anhänge suchen, öffnen, herunterladen, umbenennen und löschen.
 

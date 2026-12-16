@@ -58,7 +58,7 @@ export type TimerStatus = { taskId: number | null; entryId: number | null; start
 export const tabTimer = ref('')
 export function timerTitle(state: FocusState | undefined, elapsed: number) {
   if (!state?.entryId || !state.task) return ''
-  const running = Math.max(0, focusSeconds(state, elapsed) - state.trackedSeconds)
+  const running = focusSeconds(state, elapsed)
   return timerLabel(running) + ' ' + Array.from(state.task.title.trim()).slice(0, 18).join('')
 }
 export const firstTodayGoalTask = ref<number>()
@@ -67,9 +67,9 @@ export function todayFocusRoute() {
   return { name: 'focus', query: firstTodayGoalTask.value ? { aufgabe: String(firstTodayGoalTask.value) } : {} }
 }
 
-export type Entry = { activity: boolean; note: string; taskNote?: string; id: number; taskId: number; taskTitle: string; goalTitle: string | null; goalColor: string | null; start: string; end: string; seconds: number }
+export type Entry = { timed?: boolean; goalId?: number | null; activity: boolean; note: string; taskNote?: string; id: number; taskId: number; taskTitle: string; goalTitle: string | null; goalColor: string | null; start: string; end: string; seconds: number }
 export type CalendarDay = { date: string; start: string; end: string; goalSeconds: number; otherSeconds: number }
-export type TimeWindow = { day: string; start: string; entries: Entry[]; running: Entry | null; days: CalendarDay[]; now: string; weekGoalSeconds?: number | null }
+export type TimeWindow = { mergeMinutes?: number; day: string; start: string; entries: Entry[]; running: Entry | null; days: CalendarDay[]; now: string; weekGoalSeconds?: number | null }
 
 export function useAction() {
   const busy = ref(false)

@@ -55,8 +55,20 @@ let mutation: Promise<void> | undefined
 let clock: ReturnType<typeof setInterval>
 let refresh: ReturnType<typeof setInterval>
 
-function tick() { elapsed.value = (performance.now() - baseline.value) / 1000 }
-function update(next: FocusState) {
+let pausing = false
+function tick() {
+  if (!pausing) elapsed.value = (performance.now() - baseline.value) / 1000
+}
+// Activities have no lifetime counter. Preserve work from this focus session
+// across pauses, including intervals filtered out by the minimum duration.
+let sessionSeconds = 0
+function update(next: FocusState, pausedAt?: number) {
+  const prior = focus.value
+  if (prior?.task?.id !== next.task?.id) sessionSeconds = 0
+  else if (pausedAt !== undefined && !next.entryId) {
+    sessionSeconds = Math.max(0, pausedAt - next.trackedSeconds)
+  }
+  if (sessionSeconds) next = { ...next, trackedSeconds: next.trackedSeconds + sessionSeconds }
   const entry = !!next.task?.activity
   const id = entry ? next.entryId : next.task?.id
   if (id !== noteTarget?.id || entry !== noteTarget?.entry || notes.value === syncedNotes && !pendingNotes) {
@@ -132,8 +144,9 @@ function changePomodoro(change: PomodoroAction) {
   if ((change.action === 'enable' && change.enabled && pomodoro.value?.sound !== 'off') ||
       (change.action === 'settings' && change.sound !== 'off')) void signal.arm().catch(() => {})
   mutation = run(async () => {
+    const pausedAt = change.action === 'break' ? seconds.value : undefined
     await flushNotes()
-    update(await api<FocusState>('/focus/pomodoro', { taskId: task.id, ...change }))
+    update(await api<FocusState>('/focus/pomodoro', { taskId: task.id, ...change }), pausedAt)
     if (change.action === 'reset') resetFeedback.value++
   })
 }
@@ -150,11 +163,19 @@ function toggle() {
   if (!state?.task || busy.value || leaving.value) return
   armSignal()
   mutation = run(async () => {
-    await flushNotes()
-    update(await api<FocusState>(
-      state.entryId ? '/focus/pause' : '/focus/start',
-      state.entryId ? { entryId: state.entryId } : { taskId: state.task!.id },
-    ))
+    const pausedAt = state.entryId ? seconds.value : undefined
+    pausing = !!state.entryId
+    try {
+      await flushNotes()
+      const next = await api<FocusState>(
+        state.entryId ? '/focus/pause' : '/focus/start',
+        state.entryId ? { entryId: state.entryId } : { taskId: state.task!.id },
+      )
+      update(next, pausedAt)
+    } finally {
+      pausing = false
+      tick()
+    }
   })
 }
 
@@ -202,7 +223,7 @@ function scheduleNoteSave() {
 }
 
 function onVisible() {
-  if (!document.hidden && !leaving.value && !pendingNotes && syncedNotes === notes.value) void run(load)
+  if (!document.hidden && !busy.value && !leaving.value && !pendingNotes && syncedNotes === notes.value) void run(load)
 }
 function shortcut(event: KeyboardEvent) {
   if (event.defaultPrevented || event.isComposing || document.querySelector('dialog[open]')) return

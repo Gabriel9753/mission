@@ -438,6 +438,10 @@ func logRead(p planRequest) {
 		return
 	}
 	running, err := p.store.RunningEntry(p.r.Context(), p.account, start, end)
+	var mergeMinutes int
+	if err == nil && p.r.URL.Query().Get("summary") != "week" {
+		mergeMinutes, _, err = p.store.TimerSettings(p.r.Context(), p.account)
+	}
 	var weekGoalSeconds *int64
 	if err == nil && p.r.URL.Query().Get("summary") == "week" {
 		week := monday(day)
@@ -445,7 +449,7 @@ func logRead(p planRequest) {
 		seconds, err = p.store.GoalSeconds(p.r.Context(), p.account, week, week.AddDate(0, 0, 7))
 		weekGoalSeconds = &seconds
 	}
-	p.answer(map[string]any{"day": day.Format(dateFormat), "start": start.Format(dateFormat), "entries": entries, "running": running,
+	p.answer(map[string]any{"day": day.Format(dateFormat), "start": start.Format(dateFormat), "entries": entries, "running": running, "mergeMinutes": mergeMinutes,
 		"days": calendarDays(start, days, entries), "now": time.Now().UTC(), "weekGoalSeconds": weekGoalSeconds}, err)
 }
 

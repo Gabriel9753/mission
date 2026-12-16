@@ -93,6 +93,26 @@ func TestActivityWorkflow(t *testing.T) {
 	check(err)
 	minimum = 0
 	check(p.SaveTimerSettings(ctx, user, 5, &minimum))
+	// Paused work remains fixed, even across a break shorter than the calendar threshold.
+	check(p.StartTimer(ctx, user, b, day, 0, ""))
+	active, err := p.TimerStatus(ctx, user)
+	check(err)
+	_, err = db.Exec(ctx, `UPDATE time_entries SET started_at=now()-interval '65 seconds', ended_at=now()-interval '5 seconds' WHERE id=$1`, *active.EntryID)
+	check(err)
+	paused, err := p.Focus(ctx, user, day, b, false)
+	check(err)
+	if paused.EntryID != nil || paused.StartedAt != nil || paused.TrackedSeconds != 60 {
+		t.Fatal(paused)
+	}
+	check(p.StartTimer(ctx, user, b, day, 0, ""))
+	continued, err := p.Focus(ctx, user, day, b, false)
+	check(err)
+	if continued.TrackedSeconds != 60 || continued.StartedAt.Before(paused.Now) {
+		t.Fatal(continued)
+	}
+	check(p.PauseActiveTimer(ctx, user))
+	_, err = db.Exec(ctx, "DELETE FROM time_entries WHERE account_id=$1", user)
+	check(err)
 	// Simulate resuming after four minutes, then switching to another task.
 	check(p.StartTimer(ctx, user, a, day, 0, "Planung"))
 	f, err := p.Focus(ctx, user, day, 0, false)
@@ -107,8 +127,8 @@ func TestActivityWorkflow(t *testing.T) {
 	check(p.StartTimer(ctx, user, a, day, 0, ""))
 	f, err = p.Focus(ctx, user, day, 0, false)
 	check(err)
-	if time.Since(*f.StartedAt) < 9*time.Minute {
-		t.Fatal("short break not included")
+	if time.Since(*f.StartedAt) > time.Minute || f.EntryNote != "" {
+		t.Fatal("resuming included paused time or copied the earlier note")
 	}
 	if p.StartTimer(ctx, user, -1, day, *f.EntryID, "") == nil {
 		t.Fatal("invalid switch")
@@ -124,12 +144,12 @@ func TestActivityWorkflow(t *testing.T) {
 	check(p.PauseActiveTimer(ctx, user))
 	history, err := p.ActivityHistory(ctx, user, a)
 	check(err)
-	if len(history) != 2 || history[1].Note != "Planung" {
+	if len(history) != 3 || history[2].Note != "Planung" || history[2].Seconds != 360 || !history[2].Timed {
 		t.Fatal(history)
 	}
 	opts, err := p.TaskOptions(ctx, user, day)
 	check(err)
-	if len(opts) != 2 || len(opts[0].Recent) != 2 {
+	if len(opts) != 2 || len(opts[0].Recent) != 3 {
 		t.Fatal(opts)
 	}
 	minutes, _, err := p.TimerSettings(ctx, user)
@@ -142,7 +162,7 @@ func TestActivityWorkflow(t *testing.T) {
 	check(p.PauseActiveTimer(ctx, user))
 	more, err := p.ActivityHistory(ctx, user, a)
 	check(err)
-	if len(more) != 3 {
+	if len(more) != 4 {
 		t.Fatal("merge disabled", more)
 	}
 	check(p.RemoveEntry(ctx, user, history[0].ID, false))

@@ -104,20 +104,11 @@ func (s Planner) StartTimer(ctx context.Context, account, taskID int64, day time
 			return ErrOverlap
 		}
 
-		// Only the most recent block can be resumed. Never bridge another task or a manually booked range.
-		result, err := tx.Exec(ctx, `WITH last AS (
-				SELECT * FROM time_entries WHERE account_id=$1 ORDER BY started_at DESC LIMIT 1
-			), resumed AS (
-				DELETE FROM time_entries e USING last l, accounts a, tasks t
-				WHERE e.id=l.id AND a.id=$1 AND t.id=$2 AND l.task_id=t.id AND l.timed
-					AND l.goal_id IS NOT DISTINCT FROM t.goal_id AND a.merge_minutes>0
-					AND l.ended_at >= $4::timestamptz - make_interval(mins=>a.merge_minutes)
-				RETURNING e.started_at,e.note
-			)
-			INSERT INTO time_entries(account_id,task_id,goal_id,started_at,timed,resumed,note)
-			SELECT t.assignee_id,t.id,t.goal_id,COALESCE(r.started_at,$4),true,r.started_at IS NOT NULL,
-				concat_ws(chr(10),nullif(r.note,''),nullif($5::text,''))
-			FROM tasks t LEFT JOIN resumed r ON true
+		// A pause closes an immutable interval for timer purposes. Only the calendar
+		// display may span the gap between consecutive intervals.
+		result, err := tx.Exec(ctx, `INSERT INTO time_entries(account_id,task_id,goal_id,started_at,timed,note)
+			SELECT t.assignee_id,t.id,t.goal_id,$4,true,$5
+			FROM tasks t
 			WHERE t.assignee_id=$1 AND t.id=$2 AND t.deleted_at IS NULL AND t.archived_at IS NULL
 				AND EXISTS (SELECT 1 FROM accounts WHERE id=$1 AND disabled_at IS NULL)
 				AND t.completed_at IS NULL AND (t.activity OR t.planned_date=$3 OR (t.planned_date<$3 AND t.series_id IS NULL))`, account, taskID, day, started, note)
@@ -153,6 +144,8 @@ func (s Planner) PauseTimer(ctx context.Context, account, entryID int64) (int64,
 }
 
 type Entry struct {
+	Timed     bool      `json:"timed"`
+	GoalID    *int64    `json:"goalId"`
 	Activity  bool      `json:"activity"`
 	Note      string    `json:"note"`
 	TaskNote  string    `json:"taskNote,omitempty"`
@@ -177,7 +170,7 @@ func (s Planner) GoalSeconds(ctx context.Context, account int64, start, end time
 
 func (s Planner) Entries(ctx context.Context, account int64, start, end time.Time) ([]Entry, error) {
 	rows, err := s.DB.Query(ctx, `
-		SELECT t.activity,e.note,
+		SELECT e.timed,e.goal_id,t.activity,e.note,
 			CASE WHEN t.assignee_id=$1 AND NOT t.activity AND e.note='' THEN left(t.notes,321) ELSE '' END,e.id, e.task_id, t.title, g.title, g.color, e.started_at, e.ended_at,
 			floor(EXTRACT(EPOCH FROM LEAST(e.ended_at, $3::timestamptz) - GREATEST(e.started_at, $2::timestamptz)))::bigint
 		FROM time_entries e JOIN tasks t ON t.id = e.task_id LEFT JOIN goals g ON g.id = e.goal_id
@@ -192,12 +185,12 @@ func (s Planner) Entries(ctx context.Context, account int64, start, end time.Tim
 func (s Planner) RunningEntry(ctx context.Context, account int64, start, end time.Time) (*Entry, error) {
 	var entry Entry
 	err := s.DB.QueryRow(ctx, `
-		SELECT t.activity,e.note,
+		SELECT e.timed,e.goal_id,t.activity,e.note,
 			CASE WHEN t.assignee_id=$1 AND NOT t.activity AND e.note='' THEN left(t.notes,321) ELSE '' END,e.id, e.task_id, t.title, g.title, g.color, e.started_at, now(),
 			floor(EXTRACT(EPOCH FROM GREATEST(LEAST(now(), $3::timestamptz) - GREATEST(e.started_at, $2::timestamptz), interval '0 seconds')))::bigint
 		FROM time_entries e JOIN tasks t ON t.id = e.task_id LEFT JOIN goals g ON g.id = e.goal_id
 		WHERE e.account_id = $1 AND e.ended_at IS NULL AND e.started_at < $3 AND now() > $2`,
-		account, start, end).Scan(&entry.Activity, &entry.Note, &entry.TaskNote, &entry.ID, &entry.TaskID, &entry.TaskTitle, &entry.GoalTitle, &entry.GoalColor,
+		account, start, end).Scan(&entry.Timed, &entry.GoalID, &entry.Activity, &entry.Note, &entry.TaskNote, &entry.ID, &entry.TaskID, &entry.TaskTitle, &entry.GoalTitle, &entry.GoalColor,
 		&entry.Start, &entry.End, &entry.Seconds)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -380,7 +373,7 @@ func (s Planner) SaveReflection(ctx context.Context, account int64, week time.Ti
 }
 
 func (s Planner) ActivityHistory(ctx context.Context, account, id int64) ([]Entry, error) {
-	rows, err := s.DB.Query(ctx, `SELECT t.activity,e.note,
+	rows, err := s.DB.Query(ctx, `SELECT e.timed,e.goal_id,t.activity,e.note,
 			CASE WHEN t.assignee_id=$1 AND NOT t.activity AND e.note='' THEN left(t.notes,321) ELSE '' END,e.id,e.task_id,t.title,g.title,g.color,e.started_at,e.ended_at,
 		floor(EXTRACT(EPOCH FROM e.ended_at-e.started_at))::bigint
 		FROM time_entries e JOIN tasks t ON t.id=e.task_id LEFT JOIN goals g ON g.id=e.goal_id

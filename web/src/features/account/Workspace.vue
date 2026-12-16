@@ -304,9 +304,9 @@ onMounted(async () => {
         </div>
       </div>
       <div class="account-section-title preference-divider"><h2>{{ t('Fokus') }}</h2></div>
-      <label v-if="savedMinutes !== undefined" class="field">{{ t('Pausen bis zu dieser Minutenzahl mitbuchen') }}
+      <label v-if="savedMinutes !== undefined" class="field">{{ t('Kurze Pausen im Kalender überbrücken (Minuten)') }}
         <input v-model.number="mergeMinutes" type="number" min="0" max="1440" step="1" required :disabled="busy">
-        <small class="muted">{{ t('Nur bei direkt aufeinanderfolgenden Timern derselben Aufgabe oder Aktivität. 0 schaltet das Zusammenführen aus.') }}</small>
+        <small class="muted">{{ t('Zeigt aufeinanderfolgende Timer derselben Aufgabe oder Aktivität als einen Block. Pausen zählen nie zur Arbeitszeit. 0 zeigt alle Abschnitte einzeln.') }}</small>
       </label>
       <label v-if="savedMinimum !== undefined" class="field">{{ t('Mindestdauer für Timer in Minuten') }}
         <input v-model.number="minimum" type="number" min="0" max="1440" step="1" required :disabled="busy">

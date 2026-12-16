@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { locale, t } from '../../shared/i18n/language'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import EditorDialog from '../../shared/ui/EditorDialog.vue'
 import { RouterLink } from 'vue-router'
 import { Plus } from '@lucide/vue'
 import { dateLabel, duration, type CalendarDay, type Entry, type TimeWindow } from '../../shared/planner'
@@ -28,12 +29,43 @@ function blocks(day: CalendarDay) {
   const end = Date.parse(day.end)
   const active = props.window.running
   const entries = active ? [...props.window.entries, active] : props.window.entries
-  return entries.map(entry => {
+  const parts = entries.map(entry => {
     const running = entry === active
     return { entry, start: Math.max(start, Date.parse(entry.start)), end: Math.min(end, running ? now.value : Date.parse(entry.end)), running }
-  }).filter(block => block.start < block.end).map(block => ({
-    ...block, timeLabel: clock.value.format(block.start) + '–' + clock.value.format(block.end),
-  }))
+  }).filter(part => part.start < part.end).sort((a, b) => a.start - b.start)
+  const gap = props.bookable ? (props.window.mergeMinutes ?? 0) * minute : 0
+  const groups: Array<typeof parts> = []
+  for (const part of parts) {
+    const group = groups.at(-1)
+    const previous = group?.at(-1)
+    if (group && previous && gap > 0 && previous.entry.timed && part.entry.timed &&
+        previous.entry.taskId === part.entry.taskId && previous.entry.goalId === part.entry.goalId &&
+        part.start >= previous.end && part.start - previous.end <= gap) {
+      group.push(part)
+    } else groups.push([part])
+  }
+  return groups.map(parts => {
+    const { entry, start } = parts[0]!
+    const { end, running } = parts.at(-1)!
+    const seconds = parts.reduce((sum, part) => sum + Math.floor((part.end - part.start) / 1000), 0)
+    const range = clock.value.format(start) + '–' + clock.value.format(end)
+    const timeLabel = parts.length === 1 ? range : range + ' · ' + duration(seconds)
+    const notes = [...new Set(parts.map(p => p.entry.note || p.entry.taskNote).filter(Boolean))].join('\n')
+    return { entry, start, end, running, parts, timeLabel, notes, liveLink: running && parts.length === 1 }
+  })
+}
+
+type Block = ReturnType<typeof blocks>[number]
+const selectedId = ref<number>()
+const selectedBlock = computed(() => selectedId.value === undefined ? undefined :
+  columns.value.flatMap(column => column.blocks).find(block => block.entry.id === selectedId.value))
+function openBlock(block: Block) {
+  if (block.parts.length > 1) selectedId.value = block.entry.id
+  else if (!block.running) emit('select', block.entry)
+}
+function editPart(entry: Entry) {
+  selectedId.value = undefined
+  emit('select', entry)
 }
 
 const columns = computed(() => {
@@ -85,7 +117,7 @@ function beginRange(event: PointerEvent, column: Column) {
   const latest = currentTime()
   const end = Math.min(Date.parse(column.day.end), latest)
   const completed = column.blocks.filter(block => !block.running)
-  const activeStart = props.window.running ? Date.parse(props.window.running.start) : Infinity
+  const activeStart = column.blocks.find(block => block.running)?.start ?? (props.window.running ? Date.parse(props.window.running.start) : Infinity)
   if (instant >= Math.min(end, activeStart) || completed.some(block => block.start <= instant && instant < block.end)) return
   const lower = Math.ceil(Math.max(column.start, ...completed.filter(block => block.end <= instant).map(block => block.end)) / minute) * minute
   const upper = Math.floor(Math.min(end, activeStart, ...completed.filter(block => block.start >= instant).map(block => block.start)) / minute) * minute
@@ -160,6 +192,18 @@ function blockTitle(title: string, time: string, note?: string) {
 </script>
 
 <template>
+  <EditorDialog v-if="selectedBlock" :title="selectedBlock.entry.taskTitle" @close="selectedId = undefined">
+    <p class="muted hint">{{ t('Einzelne Buchungen · Pausen zählen nicht zur Arbeitszeit') }}</p>
+    <template v-for="part in selectedBlock.parts" :key="part.entry.id">
+      <RouterLink v-if="part.running" class="button secondary" :to="{ name: 'focus' }">
+        {{ clock.format(part.start) }} – {{ t('Jetzt') }} · {{ t('Fokus öffnen') }}
+      </RouterLink>
+      <button v-else type="button" class="secondary interval" @click="editPart(part.entry)">
+        <span>{{ clock.format(part.start) }}–{{ clock.format(part.end) }} · {{ duration((part.end - part.start) / 1000) }}</span>
+        <small v-if="part.entry.note">{{ part.entry.note }}</small>
+      </button>
+    </template>
+  </EditorDialog>
   <div ref="region" :class="compact ? 'timeline-scroll timeline-compact' : 'timeline-page'" role="region" :aria-label="t('Zeitachse')" tabindex="0"
        @keydown.esc="selection = undefined">
     <div class="timeline" :class="{ 'timeline-week': columns.length > 1 }">
@@ -197,18 +241,18 @@ function blockTitle(title: string, time: string, note?: string) {
                :style="position(marked.start, marked.end, column.start, column.from, column.to)" aria-hidden="true">
             <span>{{ clock.format(marked.start) }}–{{ clock.format(marked.end) }}</span>
           </div>
-          <component :is="block.running ? RouterLink : 'button'" v-for="block in column.blocks" :key="block.entry.id"
-                     :to="block.running ? { name: 'focus' } : undefined"
-                     :type="block.running ? undefined : 'button'"
+          <component :is="block.liveLink ? RouterLink : 'button'" v-for="block in column.blocks" :key="block.entry.id"
+                     :to="block.liveLink ? { name: 'focus' } : undefined"
+                     :type="block.liveLink ? undefined : 'button'"
                      :class="['timeline-entry', 'goal-' + (block.entry.goalColor ?? 'neutral'), {
                        'live-entry': block.running,
                        'short-entry': block.end - block.start < 24 * minute,
                        'single-line-entry': block.end - block.start < 42 * minute,
                      }]"
                      :style="position(block.start, block.end, column.start, column.from, column.to)"
-                     :title="blockTitle(block.entry.taskTitle, block.timeLabel, block.entry.note || block.entry.taskNote)"
+                     :title="blockTitle(block.entry.taskTitle, block.timeLabel, block.notes)"
                      :aria-label="`${block.entry.taskTitle} · ${block.timeLabel}`"
-                     @click="!block.running && $emit('select', block.entry)">
+                     @click="openBlock(block)">
             <strong>{{ block.entry.taskTitle }}</strong>
             <span>{{ block.timeLabel }}</span>
           </component>
@@ -217,3 +261,8 @@ function blockTitle(title: string, time: string, note?: string) {
     </div>
   </div>
 </template>
+
+<style scoped>
+.interval { text-align: start; padding: .8rem; }
+.interval small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); }
+</style>
