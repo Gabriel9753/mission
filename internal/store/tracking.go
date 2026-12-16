@@ -114,8 +114,8 @@ func (s Planner) StartTimer(ctx context.Context, account, taskID int64, day time
 					AND l.ended_at >= $4::timestamptz - make_interval(mins=>a.merge_minutes)
 				RETURNING e.started_at,e.note
 			)
-			INSERT INTO time_entries(account_id,task_id,goal_id,started_at,timed,note)
-			SELECT t.assignee_id,t.id,t.goal_id,COALESCE(r.started_at,$4),true,
+			INSERT INTO time_entries(account_id,task_id,goal_id,started_at,timed,resumed,note)
+			SELECT t.assignee_id,t.id,t.goal_id,COALESCE(r.started_at,$4),true,r.started_at IS NOT NULL,
 				concat_ws(chr(10),nullif(r.note,''),nullif($5::text,''))
 			FROM tasks t LEFT JOIN resumed r ON true
 			WHERE t.assignee_id=$1 AND t.id=$2 AND t.deleted_at IS NULL AND t.archived_at IS NULL
@@ -155,6 +155,7 @@ func (s Planner) PauseTimer(ctx context.Context, account, entryID int64) (int64,
 type Entry struct {
 	Activity  bool      `json:"activity"`
 	Note      string    `json:"note"`
+	TaskNote  string    `json:"taskNote,omitempty"`
 	ID        int64     `json:"id"`
 	TaskID    int64     `json:"taskId"`
 	TaskTitle string    `json:"taskTitle"`
@@ -176,7 +177,8 @@ func (s Planner) GoalSeconds(ctx context.Context, account int64, start, end time
 
 func (s Planner) Entries(ctx context.Context, account int64, start, end time.Time) ([]Entry, error) {
 	rows, err := s.DB.Query(ctx, `
-		SELECT t.activity,e.note,e.id, e.task_id, t.title, g.title, g.color, e.started_at, e.ended_at,
+		SELECT t.activity,e.note,
+			CASE WHEN t.assignee_id=$1 AND NOT t.activity AND e.note='' THEN left(t.notes,321) ELSE '' END,e.id, e.task_id, t.title, g.title, g.color, e.started_at, e.ended_at,
 			floor(EXTRACT(EPOCH FROM LEAST(e.ended_at, $3::timestamptz) - GREATEST(e.started_at, $2::timestamptz)))::bigint
 		FROM time_entries e JOIN tasks t ON t.id = e.task_id LEFT JOIN goals g ON g.id = e.goal_id
 		WHERE e.account_id = $1 AND e.started_at < $3 AND e.ended_at > $2
@@ -190,11 +192,12 @@ func (s Planner) Entries(ctx context.Context, account int64, start, end time.Tim
 func (s Planner) RunningEntry(ctx context.Context, account int64, start, end time.Time) (*Entry, error) {
 	var entry Entry
 	err := s.DB.QueryRow(ctx, `
-		SELECT t.activity,e.note,e.id, e.task_id, t.title, g.title, g.color, e.started_at, now(),
+		SELECT t.activity,e.note,
+			CASE WHEN t.assignee_id=$1 AND NOT t.activity AND e.note='' THEN left(t.notes,321) ELSE '' END,e.id, e.task_id, t.title, g.title, g.color, e.started_at, now(),
 			floor(EXTRACT(EPOCH FROM GREATEST(LEAST(now(), $3::timestamptz) - GREATEST(e.started_at, $2::timestamptz), interval '0 seconds')))::bigint
 		FROM time_entries e JOIN tasks t ON t.id = e.task_id LEFT JOIN goals g ON g.id = e.goal_id
 		WHERE e.account_id = $1 AND e.ended_at IS NULL AND e.started_at < $3 AND now() > $2`,
-		account, start, end).Scan(&entry.Activity, &entry.Note, &entry.ID, &entry.TaskID, &entry.TaskTitle, &entry.GoalTitle, &entry.GoalColor,
+		account, start, end).Scan(&entry.Activity, &entry.Note, &entry.TaskNote, &entry.ID, &entry.TaskID, &entry.TaskTitle, &entry.GoalTitle, &entry.GoalColor,
 		&entry.Start, &entry.End, &entry.Seconds)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -258,7 +261,7 @@ func (s Planner) SaveEntry(ctx context.Context, account int64, entry Entry, merg
 			if !merge {
 				return ErrMerge
 			}
-			if _, err := tx.Exec(ctx, `UPDATE time_entries SET ended_at=greatest(clock_timestamp(),started_at+interval '1 microsecond')
+			if _, err := tx.Exec(ctx, `UPDATE time_entries SET timed=false,ended_at=greatest(clock_timestamp(),started_at+interval '1 microsecond')
 				WHERE account_id=$1 AND id=ANY($2) AND ended_at IS NULL`, account, ids); err != nil {
 				return err
 			}
@@ -377,7 +380,8 @@ func (s Planner) SaveReflection(ctx context.Context, account int64, week time.Ti
 }
 
 func (s Planner) ActivityHistory(ctx context.Context, account, id int64) ([]Entry, error) {
-	rows, err := s.DB.Query(ctx, `SELECT t.activity,e.note,e.id,e.task_id,t.title,g.title,g.color,e.started_at,e.ended_at,
+	rows, err := s.DB.Query(ctx, `SELECT t.activity,e.note,
+			CASE WHEN t.assignee_id=$1 AND NOT t.activity AND e.note='' THEN left(t.notes,321) ELSE '' END,e.id,e.task_id,t.title,g.title,g.color,e.started_at,e.ended_at,
 		floor(EXTRACT(EPOCH FROM e.ended_at-e.started_at))::bigint
 		FROM time_entries e JOIN tasks t ON t.id=e.task_id LEFT JOIN goals g ON g.id=e.goal_id
 		WHERE e.account_id=$1 AND t.activity AND t.id=$2 AND e.ended_at IS NOT NULL ORDER BY e.started_at DESC`, account, id)
@@ -393,13 +397,12 @@ func (s Planner) SaveEntryNote(ctx context.Context, account, id int64, note stri
 	})
 }
 
-func (s Planner) SaveMergeMinutes(ctx context.Context, account int64, minutes int) error {
-	_, err := s.DB.Exec(ctx, "UPDATE accounts SET merge_minutes=$2 WHERE id=$1", account, minutes)
+func (s Planner) SaveTimerSettings(ctx context.Context, account int64, minutes int, minimum *int) error {
+	_, err := s.DB.Exec(ctx, "UPDATE accounts SET merge_minutes=$2,minimum_timer_minutes=COALESCE($3,minimum_timer_minutes) WHERE id=$1", account, minutes, minimum)
 	return err
 }
 
-func (s Planner) MergeMinutes(ctx context.Context, account int64) (int, error) {
-	var minutes int
-	err := s.DB.QueryRow(ctx, "SELECT merge_minutes FROM accounts WHERE id=$1", account).Scan(&minutes)
-	return minutes, err
+func (s Planner) TimerSettings(ctx context.Context, account int64) (minutes, minimum int, err error) {
+	err = s.DB.QueryRow(ctx, "SELECT merge_minutes,minimum_timer_minutes FROM accounts WHERE id=$1", account).Scan(&minutes, &minimum)
+	return
 }

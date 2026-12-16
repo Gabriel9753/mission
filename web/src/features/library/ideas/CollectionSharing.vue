@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import OptionMenu from '../../../shared/ui/OptionMenu.vue'
+import { computed, ref } from 'vue'
 import { Eye, Trash2, Users } from '@lucide/vue'
 import { api, usePageRead } from '../../../app/session'
 import { t } from '../../../shared/i18n/language'
@@ -14,12 +15,20 @@ const read = usePageRead()
 const { busy, error, run } = useAction()
 const members = ref<Member[]>()
 const username = ref('')
+const available = ref<Member[]>([])
+const options = computed(() => available.value.map(user => ({
+  value: user.username, literal: true,
+  label: user.displayName ? user.displayName + ' · @' + user.username : '@' + user.username,
+})))
 const canAdd = ref(false)
 const canEdit = ref(false)
 const endpoint = '/ideas/collections/members'
 
 async function load() {
-  members.value = (await read<Member[]>(endpoint + '?id=' + props.collection.id)) ?? []
+  const path = endpoint + '?id=' + props.collection.id
+  const [current, candidates] = await Promise.all([read<Member[]>(path), read<Member[]>(path + '&available=1')])
+  members.value = current ?? []
+  available.value = candidates ?? []
 }
 void run(load)
 
@@ -55,7 +64,8 @@ function change(member: Member, permission: 'canAdd' | 'canEdit', event: Event) 
     <p class="collection-share-title"><Users :size="17" />{{ collection.title }}</p>
     <div class="collection-share-add">
       <label class="field">{{ t('Benutzername') }}
-        <input v-model="username" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64" :disabled="busy" autofocus>
+        <OptionMenu v-model="username" :label="t('Benutzername')" :options="options" searchable
+          :placeholder="t('Person auswählen')" :disabled="busy" />
       </label>
       <div class="collection-permissions">
         <span><Eye :size="15" />{{ t('Lesen') }}</span>

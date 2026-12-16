@@ -52,6 +52,8 @@ const palette = ref(account.value?.palette ?? 'mint')
 const font = ref(account.value?.font ?? 'inter')
 const mergeMinutes = ref<number>()
 const savedMinutes = ref<number>()
+const minimum = ref<number>()
+const savedMinimum = ref<number>()
 const tree = ref(account.value?.focusTree ?? true)
 const focusModules = ref(focusModulePreferences(account.value?.focusModules))
 const confirmIdeaDelete = ref(account.value?.skipIdeaDeleteConfirm !== true)
@@ -94,7 +96,7 @@ const settingsChanged = computed(() => {
   const current = account.value
   return current && (current.theme !== theme.value || current.palette !== palette.value || current.font !== font.value ||
     current.language !== language.value || current.timezone !== timezone.value || current.focusTree !== tree.value ||
-    mergeMinutes.value !== savedMinutes.value || focusModulesChanged.value || ideaConfirmationChanged.value || shareCollectionChanged.value)
+    mergeMinutes.value !== savedMinutes.value || minimum.value !== savedMinimum.value || focusModulesChanged.value || ideaConfirmationChanged.value || shareCollectionChanged.value)
 })
 
 function action(work: () => Promise<unknown>, success: string) {
@@ -135,8 +137,9 @@ watch(() => tab.value === 'settings' ? account.value?.captureKey : undefined, (o
   const request = new AbortController()
   cleanup(() => request.abort())
   if (savedMinutes.value === undefined) {
-    void api<{ minutes: number }>('/log/settings', undefined, request.signal).then(result => {
+    void api<{ minutes: number; minimum: number }>('/log/settings', undefined, request.signal).then(result => {
       mergeMinutes.value = savedMinutes.value = result.minutes
+      minimum.value = savedMinimum.value = result.minimum
     }).catch(cause => { if (!request.signal.aborted) error.value = cause.message })
   }
   void refreshShareCollections(owner, request.signal)
@@ -150,9 +153,11 @@ function saveProfile() {
 }
 function savePreferences() {
   action(async () => {
-    if (mergeMinutes.value !== savedMinutes.value) {
+    if (mergeMinutes.value !== savedMinutes.value || minimum.value !== savedMinimum.value) {
       const minutes = mergeMinutes.value
-      await api('/log/settings', { minutes })
+      const threshold = minimum.value
+      await api('/log/settings', { minutes, minimum: threshold })
+      savedMinimum.value = threshold
       savedMinutes.value = minutes
     }
     account.value = await api<Account>('/preferences', {
@@ -303,6 +308,10 @@ onMounted(async () => {
         <input v-model.number="mergeMinutes" type="number" min="0" max="1440" step="1" required :disabled="busy">
         <small class="muted">{{ t('Nur bei direkt aufeinanderfolgenden Timern derselben Aufgabe oder Aktivität. 0 schaltet das Zusammenführen aus.') }}</small>
       </label>
+      <label v-if="savedMinimum !== undefined" class="field">{{ t('Mindestdauer für Timer in Minuten') }}
+        <input v-model.number="minimum" type="number" min="0" max="1440" step="1" required :disabled="busy">
+        <small class="muted">{{ t('Kürzere Timer werden beim Stoppen samt Buchungsnotiz verworfen. Manuelle Buchungen bleiben erhalten. 0 deaktiviert den Filter.') }}</small>
+      </label>
       <FocusModuleSettings v-model="focusModules" :busy="busy" />
       <label class="inline-field"><input v-model="tree" type="checkbox"> {{ t('Baum für das Wochenpensum im Fokus anzeigen') }}</label>
       <div class="account-section-title preference-divider"><h2>{{ t('Ideen') }}</h2></div>
@@ -312,6 +321,7 @@ onMounted(async () => {
         <OptionMenu v-model="shareCollection" :label="t('Standard-Collection fürs Teilen')" :options="shareOptions"
                     :icon="FolderInput" :disabled="busy || !shareCollections" />
         <p class="muted hint">{{ t('Geteilte Links und Texte werden direkt in der ausgewählten Collection gespeichert.') }}</p>
+        <details><summary>{{ t('Vom Smartphone teilen') }}</summary><p class="muted hint">{{ t('Fehlt Mission im Android-Teilen-Menü? Öffne Mission über HTTPS in Chrome und wähle „App installieren“. Eine Verknüpfung allein reicht nicht. Danach kannst du auch aus Vivaldi teilen.') }}</p></details>
         <div v-if="shareCollectionsError" class="actions">
           <p class="muted hint" role="status">{{ t('Collections konnten nicht geladen werden.') }}</p>
           <button type="button" class="secondary compact" @click="refreshShareCollections(account.captureKey)">{{ t('Erneut versuchen') }}</button>

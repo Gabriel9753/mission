@@ -2,11 +2,11 @@
 import { t } from '../../shared/i18n/language'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, RouterLink, useRouter, useRoute } from 'vue-router'
-import { ArrowLeft, Check, Coffee, NotebookPen, Pause, Play, RotateCcw, Timer } from '@lucide/vue'
+import { Minimize2, ArrowLeft, Check, Coffee, NotebookPen, Pause, Play, RotateCcw, Timer } from '@lucide/vue'
 import { account, api, usePageRead } from '../../app/session'
 import OptionMenu from '../../shared/ui/OptionMenu.vue'
 import { bookingOptions, type Choice } from '../time/activities'
-import { tabTimer, duration, focusSeconds, timerLabel, useAction, type FocusState, type PomodoroSettings, type PomodoroSound } from '../../shared/planner'
+import { timerTitle, tabTimer, duration, focusSeconds, timerLabel, useAction, type FocusState, type PomodoroSettings, type PomodoroSound } from '../../shared/planner'
 import { focusModulePreferences } from '../../shared/focusModules'
 import FocusDock from './FocusDock.vue'
 import FocusCapture from './FocusCapture.vue'
@@ -78,7 +78,7 @@ async function load(preferredTask = focus.value?.task?.id) {
 }
 const seconds = computed(() => focus.value ? focusSeconds(focus.value, elapsed.value) : 0)
 const time = computed(() => timerLabel(seconds.value))
-watch([time, () => focus.value?.entryId], ([value, running]) => { tabTimer.value = running ? value : '' })
+watch(() => timerTitle(focus.value, elapsed.value), value => { tabTimer.value = value }, { immediate: true })
 const modules = computed(() => focusModulePreferences(account.value?.focusModules)
   .filter(module => module.visible && (module.id !== 'notes' || focus.value?.task && !focus.value.task.activity)
     && (module.id !== 'checklist' || !focus.value?.task?.activity)))
@@ -290,7 +290,7 @@ onUnmounted(() => {
     <div v-if="focus" class="actions focus-switch">
       <OptionMenu v-if="switchOptions.length" :model-value="null" searchable :options="switchOptions" :disabled="busy || leaving"
         :label="t('Aufgabe oder Aktivität wechseln')" :placeholder="t('Aufgabe oder Aktivität wechseln')" @update:model-value="switchTo" />
-      <button v-if="focus.entryId" class="secondary compact action-button" aria-keyshortcuts="B" :disabled="busy || leaving" @click="background">{{ t('Weiterlaufen lassen') }} <kbd>B</kbd></button>
+      <button v-if="focus.entryId" class="action-button focus-background" :title="t('Weiterlaufen lassen')" aria-keyshortcuts="B" :disabled="busy || leaving" @click="background"><Minimize2 :size="16" />{{ t('Im Hintergrund') }} <kbd>B</kbd></button>
     </div>
     <span class="sr-only" role="status"><span v-if="resetFeedback" :key="resetFeedback">{{ t('Pomodoro-Phase zurückgesetzt.') }}</span></span>
     <p v-if="error" class="notice" role="alert">{{ t(error) }} <button class="secondary" @click="run(load)">{{ t('Neu laden') }}</button></p>
@@ -349,7 +349,16 @@ onUnmounted(() => {
 
 <style scoped>
 .focus-switch { justify-content: center; margin-top: .8rem; flex-wrap: wrap; }
-.focus-switch :deep(input) { width: min(19rem, 86vw); font-size: .83rem; }
+.focus-switch :deep(input) { width: 100%; font-size: .88rem; }
+.focus-switch :deep(.option-menu) { width: min(19rem, 100%); }
+.focus-background { background: transparent; color: var(--muted); border: 1px solid var(--line); font-size: .84rem; min-height: 2.45rem; }
+.focus-background:hover { background: var(--surface-raised); color: var(--ink); }
+.focus-background kbd { border: 1px solid var(--line); border-radius: .25rem; padding: .05rem .3rem; font-size: .7rem; }
+@media (max-width: 36rem) {
+  .focus-switch :deep(input) { font-size: 1rem; }
+  .focus-background kbd { display: none; }
+  .focus-background { width: min(19rem, 100%); justify-content: center; }
+}
 .booking-note { width: min(26rem, 100%); margin-inline: auto; }
 .booking-note small { color: var(--muted); }
 </style>

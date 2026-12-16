@@ -758,7 +758,7 @@ watch([() => route.query.aufgabe, tasks, switching], ([id, cards, changing]) => 
             </button>
             <div class="task-heading creation-heading">
               <CreatedStamp :value="task.createdAt" />
-              <button class="task-title" @click="edit(task)" @keydown="taskKey($event, task)">
+              <button class="task-title" :title="task.title" @click="edit(task)" @keydown="taskKey($event, task)">
                 <span class="task-name">{{ task.title }}</span>
               </button>
             </div>

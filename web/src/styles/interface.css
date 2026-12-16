@@ -668,3 +668,14 @@ button.timeline-day-action:not(:disabled):is(:hover, :focus-visible) { backgroun
 @media (prefers-reduced-motion: reduce) {
   button, a, input, textarea, select, .plan-slot-move, .plan-slot-enter-active { transition: none; }
 }
+
+@media (max-width: 42rem) {
+  html { scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }
+  .workspace-frame :is(.field input, .field textarea, input[type=search], .option-menu > input, .command-search input) { font-size: 1rem; }
+  .editor-dialog { max-height: calc(100dvh - 1rem); }
+  .editor-dialog .settings-body { min-width: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .editor-dialog .settings-footer { flex-wrap: wrap; gap: .5rem; padding-bottom: max(.8rem, env(safe-area-inset-bottom)); }
+  .editor-dialog .settings-footer button, .option-popup [role=option] { min-height: 2.75rem; }
+  .mobile-navigation-sheet { max-height: 90dvh; overflow-y: auto; overscroll-behavior: contain; }
+  .calendar-list li { flex-wrap: wrap; gap: .5rem; overflow-wrap: anywhere; }
+}

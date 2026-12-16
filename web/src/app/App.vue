@@ -194,6 +194,7 @@ onUnmounted(() => {
         </RouterLink>
       </div>
     </header>
+    <FocusEntry v-if="quickCapture && account" v-show="false" />
     <CommandPalette v-if="route.name === 'focus' && account" hidden-trigger />
     <main ref="main" tabindex="-1" :class="['content', {
       'auth-content': publicPages.includes(String(route.name)), 'workspace-content': workspace, 'workspace-calendar': workspace && route.name === 'log',

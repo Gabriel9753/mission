@@ -167,10 +167,22 @@ func readVideoPreview(ctx context.Context, client *http.Client, video string) ex
 }
 
 func readWebSource(ctx context.Context, client *http.Client, address string) (extractedSource, error) {
+	var final *url.URL
+	result, err := readPageSource(ctx, client, address, &final)
+	if err != nil && ctx.Err() == nil {
+		if preview, ok := redditPreview(ctx, client, final); ok {
+			return preview, nil
+		}
+	}
+	return result, err
+}
+
+func readPageSource(ctx context.Context, client *http.Client, address string, final **url.URL) (extractedSource, error) {
 	link, err := sourceURL(address)
 	if err != nil {
 		return extractedSource{}, err
 	}
+	*final = link
 	if video := youtubeVideo(link); video != "" {
 		return readVideoPreview(ctx, client, video), nil
 	}
@@ -191,6 +203,7 @@ func readWebSource(ctx context.Context, client *http.Client, address string) (ex
 	}
 	defer resp.Body.Close()
 	if resp.Request != nil {
+		*final = resp.Request.URL
 		if video := youtubeVideo(resp.Request.URL); video != "" {
 			resp.Body.Close()
 			return readVideoPreview(ctx, client, video), nil

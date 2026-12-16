@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, ArrowUpRight, Download, Smartphone } from '@lucide/vue'
+import { ClipboardPaste, ArrowLeft, ArrowUpRight, Download, Smartphone } from '@lucide/vue'
 import { afterLogin } from '../../app/navigation'
 import { installPrompt } from './captureInstall'
 import { captureOwner, captureOnline, captureDelivery, captureSessionKnown } from './captureQueue'
-import { editQuickDraft, quickDraft, sharedDraft, shareError } from './captureText'
+import { webLink, editQuickDraft, quickDraft, sharedDraft, shareError } from './captureText'
 import { t } from '../../shared/i18n/language'
 import CaptureForm from './CaptureForm.vue'
 import CaptureStatus from './CaptureStatus.vue'
@@ -19,6 +19,23 @@ const secure = window.isSecureContext
 const standalone = matchMedia('(display-mode: standalone)').matches || !!(navigator as Navigator & { standalone?: boolean }).standalone
 const justInstalled = ref(false)
 const shareComplete = ref(false)
+
+const canPaste = !!navigator.clipboard?.readText
+async function pasteLink() {
+  try {
+    const link = webLink((await navigator.clipboard.readText()).trim())
+    if (quickDraft.body || quickDraft.source || sharedDraft.value) return
+    if (!link) {
+      shareError.value = 'Kopiere zuerst einen Weblink.'
+      return
+    }
+    shareError.value = ''
+    quickDraft.source = link.href
+    sharedDraft.value = true
+  } catch {
+    shareError.value = 'Füge den Link direkt ins Textfeld ein.'
+  }
+}
 
 async function install() {
   const prompt = installPrompt.value
@@ -56,6 +73,8 @@ function sharedSaved() {
         <p v-else-if="!captureSessionKnown" class="muted" role="status">{{ t('Lädt …') }}</p>
       </template>
       <CaptureForm v-else-if="!shareComplete" v-model:body="quickDraft.body" v-model:source="quickDraft.source" text-id="capture-body" autofocus :idea-only="ideaOnly" @edit="edit" @saved="editQuickDraft" />
+      <button v-if="canPaste && !sharedDraft && !shareComplete && !quickDraft.body && !quickDraft.source" type="button"
+              class="action-button secondary" @click="pasteLink"><ClipboardPaste :size="17" />{{ t('Kopierten Link als Idee speichern') }}</button>
       <CaptureStatus destination />
       <div v-if="!captureOwner && captureSessionKnown" class="capture-auth">
         <p class="muted">{{ captureOnline ? t('Melde dich an, um etwas in Mission zu speichern.') : t('Melde dich einmal online an, um offline zu erfassen.') }}</p>

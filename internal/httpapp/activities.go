@@ -45,22 +45,24 @@ func entryNote(p planRequest) {
 
 func mergeSettings(p planRequest) {
 	var input struct {
-		Minutes int `json:"minutes"`
+		Minutes int  `json:"minutes"`
+		Minimum *int `json:"minimum"`
 	}
 	if p.r.Method == http.MethodPost {
 		if !decode(p.w, p.r, &input) {
 			return
 		}
-		if input.Minutes < 0 || input.Minutes > 1440 {
+		if input.Minutes < 0 || input.Minutes > 1440 || input.Minimum != nil && (*input.Minimum < 0 || *input.Minimum > 1440) {
 			p.invalid("Wähle 0 bis 1440 Minuten.")
 			return
 		}
-		err := p.store.SaveMergeMinutes(p.r.Context(), p.account, input.Minutes)
+		err := p.store.SaveTimerSettings(p.r.Context(), p.account, input.Minutes, input.Minimum)
 		p.answer(nil, err)
 		return
 	}
-	minutes, err := p.store.MergeMinutes(p.r.Context(), p.account)
+	minutes, minimum, err := p.store.TimerSettings(p.r.Context(), p.account)
 	input.Minutes = minutes
+	input.Minimum = &minimum
 	p.answer(input, err)
 }
 

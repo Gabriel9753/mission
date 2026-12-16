@@ -82,7 +82,7 @@ func ideaCollectionMembersRead(p planRequest) {
 		p.invalid("Wähle eine gültige Collection.")
 		return
 	}
-	members, err := p.store.IdeaCollectionMembers(p.r.Context(), p.account, id)
+	members, err := p.store.IdeaCollectionMembers(p.r.Context(), p.account, id, p.r.URL.Query().Get("available") == "1")
 	p.answer(members, err)
 }
 

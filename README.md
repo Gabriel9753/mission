@@ -116,6 +116,10 @@ Unter **Konto → Einstellungen → Fokus** kannst du festlegen, wie lange eine 
 
 `?` öffnet die Kürzelübersicht, `Strg/⌘ K` die Befehlspalette und `Umschalt N` die Schnellerfassung. Mit `/` öffnest du die Suche. In der Befehlspalette sucht `Strg/⌘ Enter` direkt nach deinem Text. Dort kannst du auch eine Aktivität anlegen, Zeit nachtragen oder Anhänge verwalten. Die installierte Web-App kann kurze Ideen und Inbox-Aufgaben offline vormerken und bei der nächsten Verbindung übertragen.
 
+**Teilen auf Android** – Öffne die HTTPS-Adresse in einem Browser, der Mission als WebAPK installiert, etwa Chrome. Wähle im Menü „App installieren“, melde dich in der installierten App an und wähle unter Konto → Einstellungen eine Standard-Collection. Anschließend kannst du in Vivaldi über das Android-Teilen-Menü Mission auswählen. Ohne Vorgabe fragt Mission bei jedem Teilen nach der Collection. Fehlt Mission im Menü, kopiere den Link und nutze „Kopierten Link als Idee speichern“ in der Schnellerfassung.
+
+**Kurze Timer** – Unter Konto → Einstellungen kannst du die Mindestdauer in Minuten festlegen. Bei 2 werden Timer unter zwei Minuten samt Buchungsnotiz verworfen. 0 deaktiviert die Funktion. Manuell gebuchte Zeiten und bereits gespeicherte, fortgesetzte Blöcke bleiben erhalten.
+
 Der [Mission Clipper](extension/README.md) speichert Artikel und Videos aus Chrome, Vivaldi oder Edge in Ideen. Im Editor kannst du Bilder per Drag-and-drop einfügen und mit `[[bild.png]]` im Text platzieren. `Strg/⌘ E` wechselt zwischen Schreiben und Lesen. Mit `Strg/⌘ S` speicherst du eine Idee sofort. Im Editor kannst du die Live-Vorschau zuschalten und im Vollbild schreiben. Unter **Konto → Dateien** kannst du Anhänge suchen, öffnen, herunterladen, umbenennen und löschen.
 
 Unter **Konto → KI und Suche** stellst du Modelle für Zusammenfassungen und Embeddings getrennt ein. Verfügbar sind Google AI Studio, OpenAI, OpenRouter und ein eigener Ollama-Server. Embeddings übertragen die zu indexierenden Inhalte sowie Suchanfragen an das jeweils gewählte Modell. YouTube-Zusammenfassungen verwenden ein videofähiges Gemini-Modell.

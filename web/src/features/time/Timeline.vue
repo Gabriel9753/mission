@@ -153,6 +153,10 @@ function position(start: number, end: number, midnight: number, from: number, to
   const bottom = offset(end, midnight, from, to)
   return { top: top + '%', height: bottom - top + '%' }
 }
+function blockTitle(title: string, time: string, note?: string) {
+  const text = note?.trim() ?? ''
+  return title + ' · ' + time + (text ? '\n\n' + text.slice(0, 320) + (text.length > 320 ? '…' : '') : '')
+}
 </script>
 
 <template>
@@ -202,7 +206,7 @@ function position(start: number, end: number, midnight: number, from: number, to
                        'single-line-entry': block.end - block.start < 42 * minute,
                      }]"
                      :style="position(block.start, block.end, column.start, column.from, column.to)"
-                     :title="`${block.entry.taskTitle} · ${block.timeLabel}`"
+                     :title="blockTitle(block.entry.taskTitle, block.timeLabel, block.entry.note || block.entry.taskNote)"
                      :aria-label="`${block.entry.taskTitle} · ${block.timeLabel}`"
                      @click="!block.running && $emit('select', block.entry)">
             <strong>{{ block.entry.taskTitle }}</strong>

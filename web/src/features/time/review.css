@@ -101,13 +101,15 @@
 .journal-heading, .journal-footer { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .65rem; padding: var(--review-pad); }
 .journal-icon { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: .42rem; background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--accent); }
 .journal-heading { border-bottom: 1px solid var(--line); }
-.journal-question { display: grid; grid-template-columns: minmax(10rem, .68fr) minmax(0, 2fr); gap: .65rem clamp(.8rem, 2.3vw, 1.5rem); padding: .85rem var(--review-pad); }
-.journal-question + .journal-question { border-top: 1px solid var(--line); }
-.journal-question label { display: flex; align-items: start; gap: .45rem; padding-block-start: .55rem; font-size: .88rem; font-weight: 590; line-height: 1.45; }
+.journal-progress { margin-inline-start: auto; font-size: .78rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.journal-questions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .85rem; padding: var(--review-pad); }
+.journal-question { display: grid; grid-template-rows: auto 1fr; gap: .6rem; min-width: 0; }
+.journal-question.answered label svg { background: color-mix(in srgb, var(--accent) 15%, transparent); border-radius: 50%; padding: 2px; }
+.journal-question label { display: flex; align-items: start; gap: .45rem; min-height: 2.55em; font-size: .88rem; font-weight: 590; line-height: 1.45; }
 .journal-question label svg { color: var(--accent); flex: none; }
-.journal-answer { display: grid; justify-items: end; gap: .22rem; min-width: 0; }
+.journal-answer { display: grid; grid-template-rows: 1fr auto; justify-items: end; gap: .22rem; min-width: 0; }
 .journal-answer textarea { width: 100%; min-height: 5.2rem; resize: vertical; padding: .64rem .74rem; border-color: var(--line); background: var(--background); font-size: .94rem; line-height: 1.53; }
-.journal-answer textarea:focus { border-color: var(--focus); }
+.journal-answer textarea:focus { border-color: var(--focus); background: var(--surface); }
 .journal-answer textarea[aria-invalid=true] { border-color: var(--danger-ink); }
 @supports (field-sizing: content) { .journal-answer textarea { field-sizing: content; } }
 .journal-limit { color: var(--muted); font-size: .72rem; }
@@ -138,8 +140,9 @@
   .review-header-actions .period-date { flex: 1; }
   .review-header-actions .period-date > span { white-space: normal; text-align: center; font-size: .75rem; }
   .review-header-actions .period-now { padding-inline: .4rem; font-size: .76rem; }
-  .journal-question { grid-template-columns: minmax(0, 1fr); }
+  .journal-questions { grid-template-columns: 1fr; }
+  .journal-question label { min-height: 0; }
   .journal-question label { padding-block-start: 0; }
   .journal-answer textarea { font-size: 1rem; }
-  .journal-footer button { margin-inline-start: 0; }
+  .journal-footer button { width: 100%; justify-content: center; min-height: 2.8rem; }
 }

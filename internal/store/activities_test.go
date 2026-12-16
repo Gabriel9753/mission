@@ -53,6 +53,46 @@ func TestActivityWorkflow(t *testing.T) {
 	if len(tasks) > 0 || p.CompleteTask(ctx, user, a, true) == nil {
 		t.Fatal("activity treated as inbox task")
 	}
+	collectionID, err := p.SaveIdeaCollection(ctx, user, 0, "Freigabe", "")
+	check(err)
+	_, err = db.Exec(ctx, `INSERT INTO accounts(username,password_hash,disabled_at) VALUES ('friend','x',NULL),('inactive','x',now())`)
+	check(err)
+	people, err := p.IdeaCollectionMembers(ctx, user, collectionID, true)
+	check(err)
+	if len(people) != 1 || people[0].Username != "friend" {
+		t.Fatal(people)
+	}
+	check(p.SetIdeaCollectionMember(ctx, user, collectionID, "friend", false, false, false))
+	people, err = p.IdeaCollectionMembers(ctx, user, collectionID, true)
+	check(err)
+	if len(people) != 0 {
+		t.Fatal(people)
+	}
+	minimum := 2
+	check(p.SaveTimerSettings(ctx, user, 5, &minimum))
+	check(p.StartTimer(ctx, user, a, day, 0, ""))
+	short, err := p.Focus(ctx, user, day, 0, false)
+	check(err)
+	_, err = p.PauseTimer(ctx, user, *short.EntryID)
+	check(err)
+	var countShort int
+	check(db.QueryRow(ctx, "SELECT count(*) FROM time_entries WHERE account_id=$1", user).Scan(&countShort))
+	if countShort != 0 {
+		t.Fatal("short timer was saved")
+	}
+	// A manual minute must survive the same minimum that rejected the timer.
+	manual := Entry{TaskID: b, Start: day.Add(-time.Hour), End: day.Add(-59 * time.Minute)}
+	check(p.SaveEntry(ctx, user, manual, false))
+	check(p.SaveTaskNotes(ctx, user, b, "Notiz"))
+	booked, err := p.Entries(ctx, user, manual.Start, manual.End)
+	check(err)
+	if len(booked) != 1 || booked[0].TaskNote != "Notiz" || booked[0].Note != "" {
+		t.Fatal(booked)
+	}
+	_, err = db.Exec(ctx, "DELETE FROM time_entries WHERE account_id=$1", user)
+	check(err)
+	minimum = 0
+	check(p.SaveTimerSettings(ctx, user, 5, &minimum))
 	// Simulate resuming after four minutes, then switching to another task.
 	check(p.StartTimer(ctx, user, a, day, 0, "Planung"))
 	f, err := p.Focus(ctx, user, day, 0, false)
@@ -92,12 +132,12 @@ func TestActivityWorkflow(t *testing.T) {
 	if len(opts) != 2 || len(opts[0].Recent) != 2 {
 		t.Fatal(opts)
 	}
-	minutes, err := p.MergeMinutes(ctx, user)
+	minutes, _, err := p.TimerSettings(ctx, user)
 	check(err)
 	if minutes != 5 {
 		t.Fatal(minutes)
 	}
-	check(p.SaveMergeMinutes(ctx, user, 0))
+	check(p.SaveTimerSettings(ctx, user, 0, nil))
 	check(p.StartTimer(ctx, user, a, day, 0, ""))
 	check(p.PauseActiveTimer(ctx, user))
 	more, err := p.ActivityHistory(ctx, user, a)

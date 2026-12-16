@@ -13,16 +13,24 @@ type IdeaCollectionMember struct {
 	CanEdit     bool   `json:"canEdit"`
 }
 
-func (s Planner) IdeaCollectionMembers(ctx context.Context, account, collection int64) ([]IdeaCollectionMember, error) {
+func (s Planner) IdeaCollectionMembers(ctx context.Context, account, collection int64, available bool) ([]IdeaCollectionMember, error) {
 	var members []IdeaCollectionMember
 	err := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
 		var id int64
 		if err := tx.QueryRow(ctx, "SELECT id FROM idea_collections WHERE id=$1 AND account_id=$2 FOR KEY SHARE", collection, account).Scan(&id); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT a.username,a.display_name,m.can_add,m.can_edit
+		query := `SELECT a.username,a.display_name,m.can_add,m.can_edit
 			FROM idea_collection_members m JOIN accounts a ON a.id=m.account_id
-			WHERE m.collection_id=$1 ORDER BY a.username`, collection)
+			WHERE m.collection_id=$1 ORDER BY a.username`
+		if available {
+			query = `SELECT a.username,a.display_name,false,false FROM accounts a
+				JOIN idea_collections c ON c.id=$1 AND c.account_id<>a.id
+				WHERE a.disabled_at IS NULL AND NOT EXISTS (
+					SELECT 1 FROM idea_collection_members m WHERE m.collection_id=c.id AND m.account_id=a.id)
+				ORDER BY lower(a.display_name),a.username`
+		}
+		rows, err := tx.Query(ctx, query, collection)
 		if err != nil {
 			return err
 		}

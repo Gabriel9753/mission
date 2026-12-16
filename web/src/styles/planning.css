@@ -115,6 +115,7 @@
 .live-label i { width: .35rem; height: .35rem; border-radius: 50%; background: var(--accent); }
 .task-card .carry-label { color: var(--ink); background: color-mix(in srgb, #e1aa69, var(--surface) 84%); border-radius: .24rem; padding: .04rem .24rem; font-size: .64rem; }
 .week-grid .task-card:not(.drag-origin) { min-height: 3.9rem; align-content: center; }
+.week-grid .task-card .task-name { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: .77rem; line-height: 1.36; }
 .week-grid .task-card .task-heading { grid-column: 1 / 4; gap: .38rem; }
 .week-grid .task-card .task-order { grid-row: 1; align-self: start; }
 .week-grid .task-card .task-meta { grid-column: 2 / 5; }

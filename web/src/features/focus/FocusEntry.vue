@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Crosshair } from '@lucide/vue'
 import { account, api, focusRevision } from '../../app/session'
-import { tabTimer, focusSeconds, timerLabel, type FocusState } from '../../shared/planner'
+import { timerTitle, tabTimer, focusSeconds, timerLabel, type FocusState } from '../../shared/planner'
 import { focusRoute, focusShortcut } from '../../app/navigation'
 import { t } from '../../shared/i18n/language'
 
@@ -28,12 +28,12 @@ watch([preferred, () => account.value?.username, focusRevision, refresh], async 
     elapsed.value = 0
     preview.value = state
   } catch {
-    if (!controller.signal.aborted) preview.value = undefined
+    if (!controller.signal.aborted && !preview.value?.entryId) preview.value = undefined
   }
 }, { immediate: true })
 
 const time = computed(() => preview.value ? timerLabel(focusSeconds(preview.value, elapsed.value)) : '')
-watch([time, () => preview.value?.entryId], ([value, running]) => { tabTimer.value = running ? value : '' })
+watch(() => timerTitle(preview.value, elapsed.value), value => { tabTimer.value = value }, { immediate: true })
 function refreshVisible() { if (!document.hidden) refresh.value++ }
 
 onMounted(() => {

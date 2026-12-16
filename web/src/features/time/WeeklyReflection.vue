@@ -16,6 +16,7 @@ const id = useId()
 const form = ref<HTMLFormElement>()
 const drafts = editingSession().reflections
 const entry = drafts.get(props.week) ?? reactive<ReflectionDraft>({ text: { ...props.reflection }, stored: props.reflection, saving: false, saved: false, error: '' })
+const answered = computed(() => prompts.filter(({ key }) => entry.text[key].trim()).length)
 const dirty = computed(() => prompts.some(({ key }) => entry.text[key] !== entry.stored[key]))
 const hasSavedText = computed(() => prompts.some(({ key }) => entry.stored[key].trim()))
 const encoder = new TextEncoder()
@@ -65,7 +66,7 @@ async function save() {
 }
 
 function shortcut(event: KeyboardEvent) {
-  if (event.isComposing || event.repeat || !(event.ctrlKey || event.metaKey)) return
+  if (event.isComposing || event.repeat || event.shiftKey || event.altKey || !(event.ctrlKey || event.metaKey)) return
   event.preventDefault()
   void save()
 }
@@ -83,16 +84,17 @@ defineExpose({ focus })
 
 <template>
   <form ref="form" class="panel weekly-journal" :aria-labelledby="id + '-title'" :inert="switching"
-        @submit.prevent="save" @input="edited" @keydown.enter="shortcut">
+        @submit.prevent="save" @input="edited" @keydown.enter="shortcut" @keydown.s="shortcut">
     <header class="journal-heading">
       <span class="journal-icon" aria-hidden="true"><Feather :size="19" /></span>
       <h2 :id="id + '-title'">{{ t('Reflexion') }}</h2>
+      <span class="journal-progress">{{ answered }} / {{ prompts.length }} {{ t('beantwortet') }}</span>
     </header>
     <div class="journal-questions">
-      <div v-for="prompt in prompts" :key="prompt.key" class="journal-question">
-        <label :for="id + '-' + prompt.key"><component :is="prompt.icon" :size="17" aria-hidden="true" />{{ t(prompt.title) }}</label>
+      <div v-for="prompt in prompts" :key="prompt.key" class="journal-question" :class="{ answered: entry.text[prompt.key].trim() }">
+        <label :for="id + '-' + prompt.key"><component :is="entry.text[prompt.key].trim() ? Check : prompt.icon" :size="17" aria-hidden="true" />{{ t(prompt.title) }}</label>
         <div class="journal-answer">
-          <textarea :id="id + '-' + prompt.key" v-model="entry.text[prompt.key]" rows="3" :maxlength="limit"
+          <textarea :id="id + '-' + prompt.key" v-model="entry.text[prompt.key]" rows="4" :maxlength="limit"
                     :placeholder="t(prompt.placeholder)" :aria-invalid="lengths[prompt.key]! > limit || undefined"
                     :aria-describedby="lengths[prompt.key]! > 1600 ? id + '-limit-' + prompt.key : undefined"></textarea>
           <small v-if="lengths[prompt.key]! > 1600" :id="id + '-limit-' + prompt.key" class="journal-limit"
@@ -105,7 +107,7 @@ defineExpose({ focus })
       <p v-else-if="tooLong" class="journal-invalid" role="status">{{ t('Kürze den Text, um ihn zu speichern.') }}</p>
       <span v-else class="journal-state" role="status"><Check v-if="status === 'Gespeichert'" :size="15" aria-hidden="true" />{{ t(status) }}</span>
       <button type="submit" class="primary action-button" :disabled="entry.saving || !dirty || tooLong"
-              :aria-keyshortcuts="'Control+Enter Meta+Enter'" :title="t('Strg / ⌘') + ' + Enter'">
+              :aria-keyshortcuts="'Control+Enter Meta+Enter Control+S Meta+S'" :title="t('Strg / ⌘') + ' + Enter'">
         <Save :size="16" aria-hidden="true" />{{ t('Reflexion speichern') }}
       </button>
     </footer>

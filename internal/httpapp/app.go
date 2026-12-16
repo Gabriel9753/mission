@@ -85,6 +85,9 @@ func New(accounts store.Accounts, origin *url.URL, assets fs.FS, mail *Mailer, d
 	for _, name := range []string{"manifest.webmanifest", "sw.js"} {
 		mux.HandleFunc("GET /"+name, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-cache")
+			if name == "manifest.webmanifest" {
+				w.Header().Set("Content-Type", "application/manifest+json")
+			}
 			http.ServeFileFS(w, r, assets, name)
 		})
 	}

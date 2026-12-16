@@ -175,4 +175,11 @@ function saveNote() {
 .activity-history { display: grid; margin: .85rem 0 0; font-size: .85rem; gap: .5rem; }
 .activity-history a { padding-top: .55rem; border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
 .activity-history a:hover { color: var(--accent); }
+@media (max-width: 34rem) {
+  .activity { padding: .8rem; }
+  .activity-line > .actions { width: 100%; justify-content: space-between; gap: .25rem; }
+  .activity-line .icon-button { min-width: 2.75rem; min-height: 2.75rem; }
+  .activity-history a { align-items: flex-start; }
+  .activity-history a > span { flex: 1; min-width: 0; }
+}
 </style>

@@ -445,3 +445,24 @@ func TestLibraryPipeline(t *testing.T) {
 		}
 	})
 }
+
+func TestRedditFallback(t *testing.T) {
+	client := &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path == "/oembed" {
+			if req.URL.Host != "www.reddit.com" || req.URL.Query().Get("url") != "https://www.reddit.com/r/test/comments/abc/post/" {
+				t.Fatalf("unexpected endpoint %s", req.URL)
+			}
+			return response(`{"html":"<blockquote><a>Ein Beitrag</a> in r/test</blockquote><script>hidden</script>"}`), nil
+		}
+		r := response("blocked")
+		r.StatusCode = 403
+		return r, nil
+	})}
+	preview, err := readWebSource(context.Background(), client, "https://old.reddit.com/r/test/comments/abc/post/?share_id=token")
+	if err != nil || preview.Text != "Ein Beitrag in r/test" {
+		t.Fatal(preview, err)
+	}
+	if _, err := readWebSource(context.Background(), client, "https://notreddit.com/r/test/comments/abc/post/"); err == nil {
+		t.Fatal("unexpected preview")
+	}
+}

@@ -32,11 +32,11 @@ export function prepareCaptureRoute() {
   try {
     const { title = '', text = '', url = '', error = '' } = JSON.parse(embedded.textContent ?? '{}')
     shareError.value = error
-    const link = webLink(url.trim()) ?? webLink(text.trim().split(/\s+/).at(-1) ?? '')
+    const note: string = text.trim()
+    const token = note.split(/\s+/).find(part => webLink(part))
+    const link = webLink(url.trim()) ?? webLink(token ?? '') ?? webLink(title.trim())
     quickDraft.source = link?.href ?? ''
-    const note = text.trim()
-    const tail = note.split(/\s+/).at(-1) ?? ''
-    const withoutSource = link && webLink(tail)?.href === link.href ? note.slice(0, -tail.length).trim() : note
+    const withoutSource = token && webLink(token)?.href === link?.href ? note.replace(token, '').trim() : note
     quickDraft.body = withoutSource || (link && webLink(title.trim())?.href === link.href ? '' : title.trim())
     if (!quickDraft.source && url && !quickDraft.body) shareError.value = 'Dieser Link kann nicht übernommen werden.'
     sharedDraft.value = !shareError.value && !!(quickDraft.body || quickDraft.source)
